@@ -118,7 +118,7 @@ private struct ProcessRow: View {
             }
             Spacer()
             Text("\(process.cpu, specifier: "%.0f")% CPU").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
-            Text(Format.bytes(process.memory)).font(.callout.monospacedDigit()).frame(width: 84, alignment: .trailing)
+            Text(Format.memory(process.memory)).font(.callout.monospacedDigit()).frame(width: 84, alignment: .trailing)
             // Only regular apps: quitting a system daemon by hand is never the fix.
             if NSRunningApplication(processIdentifier: process.pid)?.activationPolicy == .regular,
                process.pid != ProcessInfo.processInfo.processIdentifier {

@@ -116,12 +116,28 @@ public enum MaintenanceRunner {
 }
 
 public enum Format {
-    public static func bytes(_ value: Int64) -> String {
+    /// Built once: the panel formats dozens of sizes per refresh, and creating a formatter
+    /// costs far more than using one. ByteCountFormatter is safe to share across threads.
+    nonisolated(unsafe) private static let fileFormatter = makeFormatter(.file)
+    nonisolated(unsafe) private static let memoryFormatter = makeFormatter(.memory)
+
+    private static func makeFormatter(_ style: ByteCountFormatter.CountStyle) -> ByteCountFormatter {
         let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
+        formatter.countStyle = style
         // "0 KB", not "Zero KB": these strings end up inside button titles.
         formatter.allowsNonnumericFormatting = false
-        return formatter.string(fromByteCount: value)
+        return formatter
+    }
+
+    /// Files and disks, in decimal units (1 GB = 1000³ bytes), as Finder counts them.
+    public static func bytes(_ value: Int64) -> String {
+        fileFormatter.string(fromByteCount: value)
+    }
+
+    /// RAM and swap, in binary units (1 GB = 1024³ bytes), as About This Mac and Activity
+    /// Monitor count them. In decimal units 18 GB of RAM would read "19.33 GB".
+    public static func memory(_ value: Int64) -> String {
+        memoryFormatter.string(fromByteCount: value)
     }
 
     public static func uptime(_ interval: TimeInterval) -> String {

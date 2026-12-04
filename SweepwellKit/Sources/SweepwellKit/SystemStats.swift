@@ -9,6 +9,9 @@ public struct SystemSnapshot: Sendable {
     public var memoryTotal: Int64 = 0
     /// Bytes held by the memory compressor; a rising share means memory pressure.
     public var memoryCompressed: Int64 = 0
+    /// Not in use at all, and file copies macOS keeps in RAM to speed up the next read.
+    public var memoryFree: Int64 = 0
+    public var memoryCachedFiles: Int64 = 0
     public var diskTotal: Int64 = 0
     /// Includes purgeable space macOS frees on demand, matching Finder's "available".
     public var diskAvailable: Int64 = 0
@@ -25,6 +28,9 @@ public struct SystemSnapshot: Sendable {
     /// Bytes per second over the physical network interfaces.
     public var networkIn: Double = 0
     public var networkOut: Double = 0
+    /// Bytes since startup over the physical network interfaces.
+    public var networkTotalIn: UInt64 = 0
+    public var networkTotalOut: UInt64 = 0
     public var batteryCycles: Int?
     public var batteryHealth: Double?
     /// Truly free bytes; `diskAvailable - diskFree` is purgeable space macOS reclaims on demand.
@@ -78,6 +84,8 @@ public final class SystemSampler: @unchecked Sendable {
     private func readNetwork(into snapshot: inout SystemSnapshot) {
         let now = Date()
         let counters = NetworkCounters.current()
+        snapshot.networkTotalIn = counters.received
+        snapshot.networkTotalOut = counters.sent
         lock.withLock {
             defer { previousNetwork = (counters, now) }
             guard let previous = previousNetwork else { return }
@@ -139,6 +147,8 @@ public final class SystemSampler: @unchecked Sendable {
         let compressed = Int64(stats.compressor_page_count)
         snapshot.memoryUsed = max(0, app + wired + compressed) * page
         snapshot.memoryCompressed = compressed * page
+        snapshot.memoryFree = Int64(stats.free_count + stats.speculative_count) * page
+        snapshot.memoryCachedFiles = Int64(stats.external_page_count) * page
     }
 
     /// "Available for important usage" makes the system tally purgeable space, which is by far

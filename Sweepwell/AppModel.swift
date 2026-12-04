@@ -129,7 +129,8 @@ final class AppModel {
         }
         lastSample = Date()
         self.snapshot = snapshot
-        self.volumes = volumes
+        // Assigning an equal array still counts as a change to every view that reads it.
+        if volumes != self.volumes { self.volumes = volumes }
         networkHistory = Array((networkHistory + [(snapshot.networkIn, snapshot.networkOut)]).suffix(45))
         cpuHistory = Array((cpuHistory + [snapshot.cpuUsage]).suffix(45))
         pressureHistory = Array((pressureHistory + [snapshot.memoryPressure]).suffix(45))

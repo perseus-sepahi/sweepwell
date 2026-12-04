@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 IDENTITY="Developer ID Application: MOHAMMADREZA SEPAHI (ZY74XX7D42)"
 OUT=macOS/Direct
-DERIVED=build/direct
+DERIVED=build.noindex/direct
 APP="$DERIVED/Build/Products/Release/Sweepwell.app"
 
 xcodegen generate

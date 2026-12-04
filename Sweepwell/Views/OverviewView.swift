@@ -36,7 +36,7 @@ struct OverviewView: View {
             GaugeTile(title: "Processor", value: s.cpuUsage, caption: thermalCaption(s.thermalState),
                       symbol: "cpu", colors: Module.startup.colors)
             GaugeTile(title: "Memory", value: s.memoryFraction,
-                      caption: "\(Format.bytes(s.memoryUsed)) of \(Format.bytes(s.memoryTotal))",
+                      caption: "\(Format.memory(s.memoryUsed)) of \(Format.memory(s.memoryTotal))",
                       symbol: "memorychip", colors: Module.largeFiles.colors)
             GaugeTile(title: "Storage", value: s.diskFraction, caption: "\(Format.bytes(s.diskAvailable)) available",
                       symbol: "internaldrive", colors: Module.spaceLens.colors)

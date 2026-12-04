@@ -75,7 +75,7 @@ enum Vital: String, CaseIterable, Identifiable {
     func describe(_ app: AppUsage) -> String {
         switch self {
         case .processor: "\(String(format: app.cpu < 10 ? "%.1f" : "%.0f", app.cpu))%"
-        case .memory: Format.bytes(app.memory)
+        case .memory: Format.memory(app.memory)
         case .disk: "R \(Self.rate(app.diskRead)) · W \(Self.rate(app.diskWrite))"
         case .battery: app.power < 1 ? "\(Int((app.power * 1000).rounded())) mW" : String(format: "%.1f W", app.power)
         case .network: "↓ \(Self.rate(app.networkIn)) · ↑ \(Self.rate(app.networkOut))"
@@ -146,7 +146,7 @@ extension AppModel {
                                     detail: "Apps are being compressed and paged out right now.", action: .expand(.memory)))
         } else if let swap = s.swap, swap.used >= 2 << 30 {
             found.append(PanelAlert(id: "swap", severity: .warning, symbol: "arrow.left.arrow.right",
-                                    title: "\(Format.bytes(swap.used)) swapped to disk",
+                                    title: "\(Format.memory(swap.used)) swapped to disk",
                                     detail: "RAM ran short. Quit heavy apps, or restart to clear it.",
                                     action: .expand(.memory)))
         }
@@ -154,7 +154,7 @@ extension AppModel {
             let purgeable = s.diskPurgeable > 1 << 30 ? " \(Format.bytes(s.diskPurgeable)) of it is purgeable, which macOS frees as needed." : ""
             found.append(PanelAlert(id: "disk", severity: s.diskAvailable < 10 << 30 ? .urgent : .warning,
                                     symbol: "internaldrive.fill",
-                                    title: "Only \(Format.bytes(s.diskAvailable)) free on the startup disk",
+                                    title: "Only \(Format.bytes(s.diskAvailable)) left on the disk",
                                     detail: purgeable.isEmpty ? "macOS needs room to update and swap." : purgeable.trimmingCharacters(in: .whitespaces),
                                     action: .open(.junk, scan: true)))
         }
@@ -309,8 +309,8 @@ extension AppModel {
             if outcome.succeeded, let before, let after {
                 let gained = max(0, after.free - before.free)
                 memoryTask = MemoryTask(result: gained >= 50 << 20
-                    ? "Freed \(Format.bytes(gained)) of RAM. \(Format.bytes(after.free)) is free now."
-                    : "RAM was already lean; \(Format.bytes(after.free)) is free now.")
+                    ? "Freed \(Format.memory(gained)) of RAM. \(Format.memory(after.free)) is free now."
+                    : "RAM was already lean; \(Format.memory(after.free)) is free now.")
             } else {
                 memoryTask = MemoryTask(result: outcome.message == "Cancelled" ? "Cancelled." : "Could not free RAM: \(outcome.message)")
             }

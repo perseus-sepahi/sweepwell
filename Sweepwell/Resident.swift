@@ -222,8 +222,10 @@ final class StatusPanelController: NSObject {
     private let hosting: NSHostingView<AnyView>
     private var outsideClickMonitor: Any?
     private var lastClosed = Date.distantPast
+    private let model: AppModel
 
     init(model: AppModel) {
+        self.model = model
         panel = KeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         hosting = NSHostingView(rootView: AnyView(EmptyView()))
         super.init()
@@ -237,11 +239,9 @@ final class StatusPanelController: NSObject {
         panel.collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.contentView = hosting
-        hosting.rootView = AnyView(MenuPanelView(dismiss: { [weak self] in self?.close() },
-                                                 sizeChanged: { [weak self] in self?.fit(to: $0) }).environment(model))
+        buildContent()
 
         if let button = statusItem.button {
-            // The broom from the app icon, as a template so macOS tints it for the menu bar.
             // The broom from the app icon, as a template so macOS tints it for the menu bar.
             let glyph = NSImage(named: "BroomGlyph") ?? NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
             glyph?.isTemplate = true
@@ -269,8 +269,21 @@ final class StatusPanelController: NSObject {
         }
     }
 
+    /// The panel's sizes all derive from `PanelGrid.scale`, so a new scale means a new view tree.
+    private func buildContent() {
+        hosting.rootView = AnyView(MenuPanelView(dismiss: { [weak self] in self?.close() },
+                                                 sizeChanged: { [weak self] in self?.fit(to: $0) })
+            .environment(model).id(PanelGrid.scale))
+    }
+
     func show() {
         guard let buttonWindow = statusItem.button?.window else { return }
+        // Display resolution can change, and the menu bar can be on another screen, between opens.
+        let scale = PanelScale.factor(for: buttonWindow.screen)
+        if scale != PanelGrid.scale {
+            PanelGrid.scale = scale
+            buildContent()
+        }
         let size = hosting.fittingSize
         let anchor = buttonWindow.frame
         let screen = buttonWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero

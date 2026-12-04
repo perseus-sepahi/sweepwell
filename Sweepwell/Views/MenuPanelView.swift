@@ -60,10 +60,12 @@ struct MenuPanelView: View {
                 }
                 if tray == .trash { trashTray.morphing("tray-trash", in: glassSpace) }
                 detailIfExpanded(in: [.battery])
-                GlassDialModule()
+                // A setting, not a reading: it steps aside while a detail is open, which keeps
+                // the tallest panel on screen at larger scales.
+                if app.expandedVital == nil { GlassDialModule() }
                 if let message = app.panelMessage {
                     WideModule {
-                        Label(message, systemImage: "info.circle").font(.caption)
+                        Label(message, systemImage: "info.circle").font(.panel(size: 11))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -77,7 +79,7 @@ struct MenuPanelView: View {
             .animation(.spring(duration: 0.35), value: tray)
         }
         .frame(width: PanelGrid.width)
-        .padding(14)
+        .padding(pt(14))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { sizeChanged($0) }
         .onChange(of: app.panelVisible) { _, visible in
             if !visible { tray = nil; return }
@@ -102,44 +104,49 @@ struct MenuPanelView: View {
         case .urgent?: "Needs a look"
         default: "Worth a glance"
         }
-        var facts = [MacModel.name, "up \(Format.uptime(s.uptime))"]
+        // The model name is long ("MacBook Pro (16-inch, 2024)") and never changes, so it
+        // lives in the tooltip and the line keeps what moves.
+        var facts = ["Up \(Format.uptime(s.uptime))"]
         if let watts = s.power.systemWatts { facts.append("drawing \(Int(watts.rounded())) W") }
+        if s.thermalState == .serious || s.thermalState == .critical { facts.append("throttling") }
 
         let shownAlerts = app.expandedVital == nil ? 3 : 1
         return WideModule {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: pt(10)) {
+                HStack(spacing: pt(10)) {
                     IconDisc(symbol: worst == nil ? "checkmark" : "exclamationmark",
-                             color: worst?.color ?? Module.overview.accent, on: true)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(headline).font(.system(size: 15, weight: .semibold))
+                             color: worst?.color ?? Module.overview.accent, on: true, size: pt(38))
+                    VStack(alignment: .leading, spacing: pt(1)) {
+                        Text(headline).font(.panel(size: 15, weight: .semibold))
                         Text(facts.joined(separator: " · "))
-                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                            .help(facts.joined(separator: " · "))
+                            .font(.panel(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
+                .help(([MacModel.name] + facts).joined(separator: " · "))
                 ForEach(alerts.prefix(shownAlerts)) { alert in
-                    HStack(spacing: 8) {
-                        Image(systemName: alert.symbol).font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(alert.severity.color).frame(width: 18)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(alert.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                            Text(alert.detail).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(alignment: .center, spacing: pt(8)) {
+                        Image(systemName: alert.symbol).font(.panel(size: 11, weight: .semibold))
+                            .foregroundStyle(alert.severity.color).frame(width: pt(18))
+                        VStack(alignment: .leading, spacing: pt(1)) {
+                            Text(alert.title).font(.panel(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                            Text(alert.detail).font(.panel(size: 10.5)).foregroundStyle(.secondary)
+                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         }
-                        Spacer(minLength: 4)
+                        Spacer(minLength: pt(4))
                         if let action = alert.action {
                             Button(action.title) { perform(action) }
                                 .buttonStyle(.plain).focusable(false)
-                                .font(.system(size: 11, weight: .semibold))
-                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .font(.panel(size: 11, weight: .semibold))
+                                .padding(.horizontal, pt(10)).padding(.vertical, pt(4))
                                 .background(Color.quietButton, in: Capsule())
+                                .fixedSize()
                         }
                     }
                     .help(alert.title + "\n" + alert.detail)
                 }
                 if alerts.count > shownAlerts {
-                    Text("+\(alerts.count - shownAlerts) more").font(.caption).foregroundStyle(.tertiary)
+                    Text("+\(alerts.count - shownAlerts) more").font(.panel(size: 11)).foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
@@ -167,9 +174,11 @@ struct MenuPanelView: View {
     /// The vital's live graph or bar, as in the vitals list.
     private func graph(_ vital: Vital, _ s: SystemSnapshot) -> AnyView {
         switch vital {
-        case .memory: AnyView(Sparkline(values: app.pressureHistory, color: vital.module.colors[0], ceiling: 1))
+        // A level, not a history: the line needs a minute of samples before it says anything,
+        // and the panel is usually open for seconds.
+        case .memory: AnyView(LevelBar(value: s.memoryPressure, color: LoadLevel.memory(s.memoryPressure).color).frame(maxHeight: .infinity))
         case .network: AnyView(Sparkline(values: app.networkHistory.map(\.down), color: Module.overview.accent, ceiling: nil))
-        case .disk: AnyView(DiskBar(snapshot: s).frame(height: 5).frame(maxHeight: .infinity))
+        case .disk: AnyView(DiskBar(snapshot: s).frame(height: pt(5)).frame(maxHeight: .infinity))
         case .battery: AnyView(MeterBar(value: s.batteryLevel ?? 0, colors: vital.module.colors).frame(maxHeight: .infinity))
         case .processor: AnyView(Sparkline(values: app.cpuHistory, color: vital.module.colors[1], ceiling: 1))
         }
@@ -185,8 +194,8 @@ struct MenuPanelView: View {
         case .processor:
             return lead([s.cpuTemperature.map { "\(Int($0.rounded())) °C" }, s.loadAverage.first.map { String(format: "load %.1f", $0) }].compactMap { $0 })
         case .memory:
-            var tail = ["\(Format.bytes(s.memoryUsed)) in use"]
-            if let swap = s.swap, swap.used > 256 << 20 { tail.append("\(Format.bytes(swap.used)) swap") }
+            var tail = ["\(Format.memory(s.memoryUsed)) of \(Format.memory(s.memoryTotal)) in use"]
+            if let swap = s.swap, swap.used > 256 << 20 { tail.append("\(Format.memory(swap.used)) swap") }
             return lead(tail)
         case .disk:
             var parts = ["\(Format.bytes(s.diskAvailable)) free of \(Format.bytes(s.diskTotal))"]
@@ -222,8 +231,8 @@ struct MenuPanelView: View {
             if s.diskPurgeable > 1 << 30 { tail = "\(Format.bytes(s.diskPurgeable)) purgeable" }
             return ("\(Format.bytes(s.diskAvailable)) free", tail)
         case .memory:
-            let detail = top.map { "\($0.name) \(Format.bytes($0.memory))" }
-                ?? (s.swap.map { $0.used > 256 << 20 ? "\(Format.bytes($0.used)) swap" : "\(Format.bytes(s.memoryUsed)) used" } ?? "")
+            let detail = top.map { "\($0.name) \(Format.memory($0.memory))" }
+                ?? "\(Format.memory(s.memoryUsed)) of \(Format.memory(s.memoryTotal))"
             return ("Memory \(Int((s.memoryPressure * 100).rounded()))%", detail)
         case .network:
             let link = s.link.map { $0.vpnActive ? "VPN" : $0.kind.rawValue } ?? "Offline"
@@ -247,14 +256,14 @@ struct MenuPanelView: View {
     @ViewBuilder private func detailIfExpanded(in row: [Vital]) -> some View {
         if let vital = app.expandedVital, row.contains(vital) {
             WideModule {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: pt(8)) {
                     HStack {
                         Image(systemName: vital.symbol).foregroundStyle(vital.module.gradient)
-                        Text(vital.title).font(.system(size: 13, weight: .semibold))
+                        Text(vital.title).font(.panel(size: 13, weight: .semibold))
                         Spacer()
                         Button { app.expandedVital = nil } label: {
-                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                                .frame(width: 20, height: 20).background(Color.quietButton, in: Circle())
+                            Image(systemName: "xmark").font(.panel(size: 9, weight: .bold))
+                                .frame(width: pt(20), height: pt(20)).background(Color.quietButton, in: Circle())
                         }
                         .buttonStyle(.plain).focusable(false).help("Close")
                     }
@@ -288,8 +297,8 @@ struct MenuPanelView: View {
 
     private var awakeTray: some View {
         WideModule(shape: .capsule) {
-            HStack(spacing: 6) {
-                Text("Stay awake for").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            HStack(spacing: pt(6)) {
+                Text("Stay awake for").font(.panel(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 ForEach([("30 m", 1800.0), ("1 h", 3600.0), ("3 h", 10_800.0)], id: \.0) { label, seconds in
                     trayButton(label) { app.toggleKeepAwake(for: seconds); tray = nil }
@@ -301,11 +310,11 @@ struct MenuPanelView: View {
 
     private var trashTray: some View {
         WideModule {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(trashQuestion).font(.system(size: 12, weight: .semibold))
+            HStack(spacing: pt(8)) {
+                VStack(alignment: .leading, spacing: pt(0)) {
+                    Text(trashQuestion).font(.panel(size: 12, weight: .semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("This can't be undone").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Text("This can't be undone").font(.panel(size: 10.5)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 trayButton("Cancel") { tray = nil }
@@ -334,8 +343,8 @@ struct MenuPanelView: View {
     private func trayButton(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(.plain).focusable(false)
-            .font(.system(size: 12, weight: .semibold))
-            .padding(.horizontal, 12).padding(.vertical, 6)
+            .font(.panel(size: 12, weight: .semibold))
+            .padding(.horizontal, pt(12)).padding(.vertical, pt(6))
             .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .background(prominent ? AnyShapeStyle(Color.danger) : AnyShapeStyle(Color.quietButton), in: Capsule())
     }
@@ -374,12 +383,56 @@ struct MenuPanelView: View {
 
 // MARK: - Grid and modules
 
-/// Control Center's grid: square units with even gaps.
-private enum PanelGrid {
-    static let unit: CGFloat = 74
-    static let gap: CGFloat = 12
-    static let width = unit * 4 + gap * 3
-    static let double = unit * 2 + gap
+/// Control Center's grid: square units with even gaps. Every size in the panel is multiplied
+/// by `scale`, which grows when the display is set to a "More Space" resolution, so the panel
+/// keeps the physical size it has at the display's default resolution.
+enum PanelGrid {
+    /// Set by the status item before the panel is built; the panel is rebuilt when it changes.
+    nonisolated(unsafe) static var scale: CGFloat = 1
+    static var unit: CGFloat { 74 * scale }
+    static var gap: CGFloat { 12 * scale }
+    static var width: CGFloat { unit * 4 + gap * 3 }
+    static var double: CGFloat { unit * 2 + gap }
+}
+
+/// A length in the panel, scaled with it.
+private func pt(_ value: CGFloat) -> CGFloat { value * PanelGrid.scale }
+
+extension Font {
+    /// The panel's type: a fixed point size, scaled with the panel.
+    static func panel(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(size: size * PanelGrid.scale, weight: weight, design: design)
+    }
+}
+
+/// How much bigger the panel draws on a display set above its default resolution.
+enum PanelScale {
+    /// 1 at the default resolution; 2056 points on a 16-inch MacBook Pro (default 1728) is 1.19.
+    @MainActor static func factor(for screen: NSScreen?) -> CGFloat {
+        if let forced = ProcessInfo.processInfo.environment["SWEEPWELL_PANEL_SCALE"].flatMap(Double.init) { return CGFloat(forced) }
+        guard let screen,
+              let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return 1 }
+        let points = screen.frame.width
+        var reference: CGFloat?
+        let options = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
+        if let modes = CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode],
+           // kDisplayModeDefaultFlag: the mode macOS calls "Default" in Displays settings.
+           let standard = modes.first(where: { $0.ioFlags & 0x4 != 0 }), standard.width > 0 {
+            reference = CGFloat(standard.width)
+        } else {
+            // No default reported: aim for about 110 points per physical inch.
+            let millimetres = CGDisplayScreenSize(id).width
+            if millimetres > 0 { reference = millimetres / 25.4 * 110 }
+        }
+        guard let reference else { return 1 }
+        // The tallest panel (Memory open, with its confirmation row) is about 1080 points at
+        // scale 1; it has to fit under the menu bar whatever the scale.
+        // The panel floats above the Dock, so only the menu bar takes away from the height.
+        let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
+        let fitsScreen = (screen.frame.height - menuBar - 16) / 1080
+        let factor = max(1, min(1.4, points / reference, fitsScreen))
+        return (factor * 100).rounded(.down) / 100
+    }
 }
 
 enum VitalDuration {
@@ -427,16 +480,16 @@ private struct CapsuleModule: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                IconDisc(symbol: symbol, isAsset: isAsset, color: color, size: compact ? 32 : 36)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                    Text(subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                    if let graph { graph.frame(height: 10).padding(.top, 3) }
+            HStack(spacing: pt(8)) {
+                IconDisc(symbol: symbol, isAsset: isAsset, color: color, size: pt(compact ? 32 : 36))
+                VStack(alignment: .leading, spacing: pt(1)) {
+                    Text(title).font(.panel(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(subtitle).font(.panel(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    if let graph { graph.frame(height: pt(10)).padding(.top, pt(3)) }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 11).padding(.trailing, 10)
+            .padding(.leading, pt(11)).padding(.trailing, pt(10))
             .frame(width: PanelGrid.double, height: PanelGrid.unit)
             .contentShape(Capsule())
         }
@@ -458,11 +511,11 @@ private struct CircleModule: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: caption == nil ? 20 : 17, weight: .medium))
+            VStack(spacing: pt(3)) {
+                Image(systemName: symbol).font(.panel(size: caption == nil ? 20 : 17, weight: .medium))
                 if let caption {
-                    Text(caption).font(.system(size: 9.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                        .padding(.horizontal, 8)
+                    Text(caption).font(.panel(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, pt(8))
                 }
             }
                 .foregroundStyle(active ? AnyShapeStyle(tint == .primary ? Color.black : tint) : AnyShapeStyle(.primary))
@@ -486,11 +539,11 @@ private struct WideModule<Content: View>: View {
 
     var body: some View {
         let padded = content
-            .padding(.horizontal, shape == .capsule ? 18 : 16)
-            .padding(.vertical, shape == .capsule ? 10 : 14)
+            .padding(.horizontal, pt(shape == .capsule ? 18 : 16))
+            .padding(.vertical, pt(shape == .capsule ? 10 : 14))
             .frame(width: PanelGrid.width, alignment: .leading)
         switch shape {
-        case .rounded: padded.glassModule(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        case .rounded: padded.glassModule(RoundedRectangle(cornerRadius: pt(30), style: .continuous))
         case .capsule: padded.glassModule(Capsule())
         }
     }
@@ -506,31 +559,31 @@ private struct ProcessorSquare: View {
         let s = app.snapshot
         let top = Vital.processor.top(app.appUsage, limit: 1).first
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: pt(4)) {
                 HStack(alignment: .top) {
-                    IconDisc(symbol: Vital.processor.symbol, color: Module.startup.colors[1], on: true, size: 34)
+                    IconDisc(symbol: Vital.processor.symbol, color: Module.startup.colors[1], on: true, size: pt(34))
                     Spacer()
                     if let t = s.cpuTemperature {
-                        Text("\(Int(t.rounded()))°").font(.system(size: 14, weight: .semibold, design: .rounded))
+                        Text("\(Int(t.rounded()))°").font(.panel(size: 14, weight: .semibold, design: .rounded))
                             .foregroundStyle(LoadLevel.temperature(t).color)
                     }
                 }
                 Spacer(minLength: 0)
-                Text("\(Int((s.cpuUsage * 100).rounded()))%").font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(Int((s.cpuUsage * 100).rounded()))%").font(.panel(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
                 Text(top.map { "\($0.name) \(Vital.processor.describe($0))" } ?? "Processor")
-                    .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.panel(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                 if let load = s.loadAverage.first {
-                    Text(String(format: "load %.1f", load) + (s.cpuTemperature.map { " · \(Int($0.rounded())) °C" } ?? ""))
-                        .font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
+                    // The temperature already sits in the corner.
+                    Text(String(format: "Load %.1f", load)).font(.panel(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
                 }
-                Sparkline(values: app.cpuHistory, color: Module.startup.colors[1], ceiling: 1).frame(height: 20)
+                Sparkline(values: app.cpuHistory, color: Module.startup.colors[1], ceiling: 1).frame(height: pt(22)).padding(.top, pt(2))
             }
-            .padding(14)
+            .padding(pt(14))
             .frame(width: PanelGrid.double, height: PanelGrid.double)
-            .contentShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: pt(34), style: .continuous))
         }
         .buttonStyle(.plain).focusable(false)
-        .glassModule(RoundedRectangle(cornerRadius: 34, style: .continuous), interactive: true,
+        .glassModule(RoundedRectangle(cornerRadius: pt(34), style: .continuous), interactive: true,
                      tint: expanded ? Module.startup.colors[1].opacity(0.35) : nil)
         .help("Processor: show what is using it")
     }
@@ -544,7 +597,7 @@ private struct LoadModule: View {
     var body: some View {
         let s = app.snapshot
         WideModule {
-            HStack(spacing: 10) {
+            HStack(spacing: pt(10)) {
                 cell("CPU", value: s.cpuUsage, text: percent(s.cpuUsage), level: .usage(s.cpuUsage))
                 if let gpu = s.gpuUsage {
                     cell("GPU", value: gpu, text: percent(gpu), level: .usage(gpu))
@@ -567,9 +620,9 @@ private struct LoadModule: View {
 
     private func cell(_ title: String, value: Double, text: String, level: LoadLevel?) -> some View {
         let color = level?.color ?? .secondary
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
-            Text(text).font(.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
+        return VStack(alignment: .leading, spacing: pt(4)) {
+            Text(title).font(.panel(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text(text).font(.panel(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
                 .foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.8)
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -578,7 +631,7 @@ private struct LoadModule: View {
                         .opacity(level == nil ? 0 : 1)
                 }
             }
-            .frame(height: 5)
+            .frame(height: pt(5))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -599,16 +652,16 @@ private struct GlassDialModule: View {
 
     var body: some View {
         WideModule {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: pt(8)) {
                 HStack {
-                    Text("Glass").font(.system(size: 13, weight: .semibold))
+                    Text("Glass").font(.panel(size: 13, weight: .semibold))
                     Spacer()
-                    Text(Glassiness.label(dial)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(Glassiness.label(dial)).font(.panel(size: 11)).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 10) {
-                    Image(systemName: "square.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                HStack(spacing: pt(10)) {
+                    Image(systemName: "square.fill").font(.panel(size: 11)).foregroundStyle(.secondary)
                     Slider(value: $dial, in: 0...1).controlSize(.small).tint(.white)
-                    Image(systemName: "square.dashed").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Image(systemName: "square.dashed").font(.panel(size: 12)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -623,8 +676,8 @@ private struct VitalDetail: View {
 
     var body: some View {
         let s = app.snapshot
-        VStack(alignment: .leading, spacing: 10) {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+        VStack(alignment: .leading, spacing: pt(10)) {
+            Grid(alignment: .leading, horizontalSpacing: pt(12), verticalSpacing: pt(4)) {
                 ForEach(facts(s), id: \.0) { label, value in
                     GridRow {
                         Text(label).foregroundStyle(.secondary)
@@ -632,44 +685,51 @@ private struct VitalDetail: View {
                     }
                 }
             }
-            .font(.caption)
+            .font(.panel(size: 11))
 
             if vital == .disk, !app.volumes.isEmpty { volumes }
             if vital == .memory { MemoryActions() }
 
-            Text(vital.rankingLabel.uppercased()).font(.system(size: 9, weight: .semibold)).kerning(0.6).foregroundStyle(.tertiary)
-            let rows = vital.top(app.appUsage, limit: 4)
-            if rows.isEmpty {
-                Text(app.appUsage.isEmpty ? "Measuring…" : "Nothing right now.").font(.caption).foregroundStyle(.tertiary)
-            } else {
-                let peak = rows.first.map(vital.value) ?? 1
-                VStack(spacing: 1) {
-                    ForEach(rows) { usage in
-                        UsageRow(usage: usage, vital: vital, fraction: vital.value(of: usage) / max(peak, 0.0001))
-                    }
+            Text(vital.rankingLabel.uppercased()).font(.panel(size: 9, weight: .semibold)).kerning(0.6).foregroundStyle(.tertiary)
+            let rows = vital.top(app.appUsage, limit: UsageRow.slots)
+            let peak = rows.first.map(vital.value) ?? 1
+            // Always four slots tall. A list that grew and shrank with each sample resized the
+            // whole glass panel every two seconds: a visible jump, and a full re-render.
+            VStack(spacing: pt(1)) {
+                ForEach(rows) { usage in
+                    UsageRow(usage: usage, vital: vital, fraction: vital.value(of: usage) / max(peak, 0.0001))
+                }
+                ForEach(rows.count..<UsageRow.slots, id: \.self) { _ in
+                    Color.clear.frame(height: UsageRow.height)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if rows.isEmpty {
+                    Text(app.appUsage.isEmpty ? "Measuring…" : "Nothing right now.").font(.panel(size: 11)).foregroundStyle(.tertiary)
+                        .padding(.horizontal, pt(6)).frame(height: UsageRow.height)
                 }
             }
             HStack {
-                Text(footnote).font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
+                Text(footnote).font(.panel(size: 10)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: pt(8))
                 Button(vital == .disk ? "Space Lens" : "Details") { openModule(vital == .disk ? .spaceLens : .startup) }
-                    .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Module.overview.accent).focusable(false)
+                    .buttonStyle(.plain).font(.panel(size: 11, weight: .semibold)).foregroundStyle(Module.overview.accent).focusable(false)
             }
         }
     }
 
     private var volumes: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: pt(4)) {
             ForEach(app.volumes) { volume in
-                HStack(spacing: 8) {
-                    Image(systemName: volume.isDiskImage ? "opticaldiscdrive" : "externaldrive").foregroundStyle(.secondary).frame(width: 16)
+                HStack(spacing: pt(8)) {
+                    Image(systemName: volume.isDiskImage ? "opticaldiscdrive" : "externaldrive").foregroundStyle(.secondary).frame(width: pt(16))
                     Text(volume.name).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Text("\(Format.bytes(volume.available)) free").foregroundStyle(.tertiary).monospacedDigit()
                     Button { app.eject(volume) } label: { Image(systemName: "eject.fill") }
                         .buttonStyle(.plain).foregroundStyle(Module.overview.accent).help("Eject \(volume.name)")
                 }
-                .font(.caption)
+                .font(.panel(size: 11))
             }
         }
     }
@@ -693,13 +753,12 @@ private struct VitalDetail: View {
             rows.append(("Thermal state", thermal(s.thermalState)))
             return rows
         case .memory:
-            var rows = [("In use", "\(Format.bytes(s.memoryUsed)) of \(Format.bytes(s.memoryTotal))"),
-                        ("Compressed", Format.bytes(s.memoryCompressed))]
-            if let memory = MemoryBreakdown.current() {
-                rows.append(("Free", Format.bytes(memory.free)))
-                rows.append(("Cached files", Format.bytes(memory.cachedFiles)))
-            }
-            if let swap = s.swap { rows.append(("Swap", "\(Format.bytes(swap.used)) of \(Format.bytes(swap.total))")) }
+            // Read by the sampler off the main thread, not here: this runs on every redraw.
+            var rows = [("In use", "\(Format.memory(s.memoryUsed)) of \(Format.memory(s.memoryTotal))"),
+                        ("Compressed", Format.memory(s.memoryCompressed)),
+                        ("Free", Format.memory(s.memoryFree)),
+                        ("Cached files", Format.memory(s.memoryCachedFiles))]
+            if let swap = s.swap { rows.append(("Swap", "\(Format.memory(swap.used)) of \(Format.memory(swap.total))")) }
             return rows
         case .disk:
             return [("Used", Format.bytes(max(0, s.diskTotal - s.diskAvailable))),
@@ -720,8 +779,7 @@ private struct VitalDetail: View {
                 rows.append(("Address", link.address))
                 rows.append(("VPN", link.vpnActive ? "Connected" : "Off"))
             }
-            let totals = NetworkCounters.current()
-            rows.append(("Since startup", "↓ \(Format.bytes(Int64(totals.received))) · ↑ \(Format.bytes(Int64(totals.sent)))"))
+            rows.append(("Since startup", "↓ \(Format.bytes(Int64(s.networkTotalIn))) · ↑ \(Format.bytes(Int64(s.networkTotalOut)))"))
             return rows
         }
     }
@@ -743,6 +801,9 @@ private struct UsageRow: View {
     let fraction: Double
     @State private var hovering = false
 
+    static let slots = 4
+    static var height: CGFloat { pt(24) }
+
     /// Only regular apps get a Quit button: ending a daemon by hand is never the fix.
     private var quittable: NSRunningApplication? {
         guard hovering else { return nil }
@@ -751,27 +812,28 @@ private struct UsageRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let bundle = usage.bundleURL { FileIcon(url: bundle, size: 18) } else {
-                Image(systemName: "gearshape.2.fill").font(.system(size: 10)).foregroundStyle(.secondary).frame(width: 18, height: 18)
+        HStack(spacing: pt(8)) {
+            if let bundle = usage.bundleURL { FileIcon(url: bundle, size: pt(18)) } else {
+                Image(systemName: "gearshape.2.fill").font(.panel(size: 10)).foregroundStyle(.secondary).frame(width: pt(18), height: pt(18))
             }
-            Text(usage.name).font(.caption).lineLimit(1).truncationMode(.middle)
+            Text(usage.name).font(.panel(size: 11)).lineLimit(1).truncationMode(.middle)
             if usage.processCount > 1 {
-                Text("\(usage.processCount)").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+                Text("\(usage.processCount)").font(.panel(size: 10).monospacedDigit()).foregroundStyle(.tertiary)
                     .help("\(usage.processCount) processes")
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: pt(4))
             if let running = quittable {
                 Button("Quit") { running.terminate() }.buttonStyle(.plain)
-                    .font(.caption.weight(.semibold)).foregroundStyle(Color.danger).focusable(false)
+                    .font(.panel(size: 11, weight: .semibold)).foregroundStyle(Color.danger).focusable(false)
             }
-            Text(vital.describe(usage)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text(vital.describe(usage)).font(.panel(size: 11).monospacedDigit()).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 6).padding(.vertical, 3)
+        .padding(.horizontal, pt(6))
+        .frame(height: Self.height)
         .background(alignment: .leading) {
             // The bar sits behind the row, so the list reads as a chart at a glance.
             GeometryReader { proxy in
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: pt(6), style: .continuous)
                     .fill(vital.module.colors[0].opacity(0.14))
                     .frame(width: max(4, proxy.size.width * min(1, max(0, fraction))))
             }
@@ -791,7 +853,7 @@ private struct DiskBar: View {
         let used = Double(max(0, snapshot.diskTotal - snapshot.diskAvailable)) / total
         let purgeable = Double(snapshot.diskPurgeable) / total
         GeometryReader { proxy in
-            HStack(spacing: 1.5) {
+            HStack(spacing: pt(1.5)) {
                 Capsule().fill(LinearGradient(colors: Module.spaceLens.colors.reversed(), startPoint: .leading, endPoint: .trailing))
                     .frame(width: proxy.size.width * used)
                 if purgeable > 0.002 {
@@ -817,7 +879,23 @@ private struct MeterBar: View {
                         .frame(width: max(4, proxy.size.width * min(1, max(0, value))))
                 }
         }
-        .frame(height: 6)
+        .frame(height: pt(6))
+    }
+}
+
+/// One level as a short bar in its traffic-light colour, for the memory capsule.
+private struct LevelBar: View {
+    let value: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            Capsule().fill(Color.track)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color).frame(width: max(pt(4), proxy.size.width * min(1, max(0, value))))
+                }
+        }
+        .frame(height: pt(5))
     }
 }
 
@@ -830,10 +908,10 @@ private struct Sparkline: View {
 
     var body: some View {
         Canvas { context, size in
-            guard values.count > 1 else {
-                context.fill(Path(CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)), with: .color(color.opacity(0.3)))
-                return
-            }
+            // A faint baseline across the whole width, so a history that is only seconds old
+            // reads as a graph filling in from the right rather than as a stray dot.
+            context.fill(Path(CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)), with: .color(color.opacity(0.22)))
+            guard values.count > 1 else { return }
             let peak = ceiling ?? max(values.max() ?? 0, 50_000)
             // Newest sample on the right; the line fills in from the right as history builds.
             let step = size.width / 44
@@ -861,8 +939,8 @@ private struct MemoryActions: View {
 
     var body: some View {
         let task = app.memoryTask
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: pt(8)) {
+            HStack(spacing: pt(8)) {
                 action("Free Up RAM", symbol: "memorychip", busy: task.phase == .freeingRAM,
                        help: "Drops cached files and inactive memory from RAM with macOS's purge. Asks for your password.") {
                     app.freeUpRAM()
@@ -876,34 +954,34 @@ private struct MemoryActions: View {
             .disabled(task.phase != .idle && task.phase != .confirmCaches)
 
             if task.phase == .confirmCaches {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: pt(8)) {
+                    VStack(alignment: .leading, spacing: pt(0)) {
                         Text("Clear \(Format.bytes(task.cachesSize)) from \(task.caches.count) app\(task.caches.count == 1 ? "" : "s")?")
-                            .font(.caption.weight(.semibold))
+                            .font(.panel(size: 11, weight: .semibold))
                         Text(Preferences.removalMode == .trash ? "Moved to the Trash. Running apps are skipped."
                                                                : "Deleted for good. Running apps are skipped.")
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                            .font(.panel(size: 10)).foregroundStyle(.secondary).lineLimit(2)
                     }
-                    Spacer(minLength: 4)
+                    Spacer(minLength: pt(4))
                     small("Cancel") { app.cancelMemoryTask() }
                     small("Clear", prominent: true) { app.clearAppCaches() }
                 }
             }
             if let result = task.result {
-                Label(result, systemImage: "checkmark.circle").font(.caption).foregroundStyle(.secondary)
+                Label(result, systemImage: "checkmark.circle").font(.panel(size: 11)).foregroundStyle(.secondary)
             }
         }
     }
 
     private func action(_ title: String, symbol: String, busy: Bool, help: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            HStack(spacing: 6) {
+            HStack(spacing: pt(6)) {
                 if busy { ProgressView().controlSize(.mini) } else { Image(systemName: symbol) }
                 Text(title).lineLimit(1)
             }
-            .font(.caption.weight(.semibold))
+            .font(.panel(size: 11, weight: .semibold))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
+            .padding(.vertical, pt(7))
             .background(Color.quietButton, in: Capsule())
             .contentShape(Capsule())
         }
@@ -913,8 +991,8 @@ private struct MemoryActions: View {
     private func small(_ title: String, prominent: Bool = false, run: @escaping () -> Void) -> some View {
         Button(title, action: run)
             .buttonStyle(.plain).focusable(false)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10).padding(.vertical, 5)
+            .font(.panel(size: 11, weight: .semibold))
+            .padding(.horizontal, pt(10)).padding(.vertical, pt(5))
             .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .background(prominent ? AnyShapeStyle(Module.largeFiles.colors[1]) : AnyShapeStyle(Color.quietButton), in: Capsule())
     }

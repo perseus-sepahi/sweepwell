@@ -90,15 +90,18 @@ button in the menu bar panel (or ⌘Q) stops it. `Sweepwell --login-item-status`
 Requires Xcode 26+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
-scripts/build-release.sh          # → dist/Sweepwell.app (arm64, ad-hoc signed)
-ditto dist/Sweepwell.app /Applications/Sweepwell.app
+scripts/build-release.sh          # → dist/Sweepwell.app, and replaces /Applications/Sweepwell.app
 open -a Sweepwell
 ```
 
+The script replaces the installed copy each time (`INSTALL=0` skips that), and builds inside
+`build.noindex/`, which Spotlight ignores, so only the latest Sweepwell shows up there.
+
 Then grant **Full Disk Access** (System Settings → Privacy & Security) so scans can see the
 Trash, Mail downloads and other apps' containers. Without it, scans are incomplete and the
-first one is slow, because macOS evaluates every protected folder it refuses. An ad-hoc signed
-build gets a new identity on every rebuild, so the grant has to be repeated after rebuilding.
+first one is slow, because macOS evaluates every protected folder it refuses. Without the maintainer's
+Developer ID certificate the build is ad-hoc signed, which gets a new identity on every rebuild,
+so the grant has to be repeated after rebuilding.
 
 ## Trying it without touching real files
 

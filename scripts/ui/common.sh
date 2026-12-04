@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="${SWEEPWELL_UI_WORK:-${TMPDIR:-/tmp}/sweepwell-ui}"
 mkdir -p "$WORK"
-APP="$ROOT/build/Build/Products/Debug/Sweepwell.app/Contents/MacOS/Sweepwell"
+APP="$ROOT/build.noindex/debug/Build/Products/Debug/Sweepwell.app/Contents/MacOS/Sweepwell"
 [ -x "$WORK/windows" ] || swiftc -O "$ROOT/scripts/ui/windows.swift" -o "$WORK/windows" 2>/dev/null
 if [ ! -d "$WORK/demo-home" ]; then
     sed 's/bs=1m count="$2"/bs=100k count="$2"/' "$ROOT/scripts/make-demo-home.sh" > "$WORK/mini-demo.sh"
