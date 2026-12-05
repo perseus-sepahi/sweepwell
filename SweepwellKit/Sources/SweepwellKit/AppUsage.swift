@@ -21,6 +21,8 @@ public struct AppUsage: Identifiable, Sendable, Hashable {
     public var networkOut: Double = 0
     /// Watts, from the kernel's per-process energy accounting. Own processes only.
     public var power: Double = 0
+    /// Percent of the GPU's time, summed over the app's processes.
+    public var gpu: Double = 0
 }
 
 /// Samples every process and aggregates by app. Rates are deltas between two calls, so keep
@@ -36,6 +38,7 @@ public final class AppUsageSampler: @unchecked Sendable {
     private let lock = NSLock()
     private var previous: [Int32: Counters] = [:]
     private var previousNetwork: [Int32: (received: UInt64, sent: UInt64)] = [:]
+    private var previousGPU: [Int32: UInt64] = [:]
     private var previousTime: Date?
     private var pathCache: [Int32: String] = [:]
 
@@ -51,7 +54,9 @@ public final class AppUsageSampler: @unchecked Sendable {
 
     /// - Parameter includeNetwork: per-process traffic needs a `nettop` run, so it is only
     ///   gathered when a view is actually showing it.
-    public func sample(includeNetwork: Bool = false) -> [AppUsage] {
+    /// - Parameter includeGPU: per-process GPU time walks the graphics driver's clients, so it
+    ///   is likewise only read while it is on screen.
+    public func sample(includeNetwork: Bool = false, includeGPU: Bool = false) -> [AppUsage] {
         lock.lock()
         defer { lock.unlock() }
 
@@ -106,6 +111,7 @@ public final class AppUsageSampler: @unchecked Sendable {
         // size, which is enough to keep WindowServer and friends on the list.
         if !unreadable.isEmpty { mergeSystemProcesses(unreadable, into: &apps) }
         if includeNetwork { mergeNetwork(elapsed: elapsed, into: &apps) } else { previousNetwork = [:] }
+        if includeGPU { mergeGPU(elapsed: elapsed, into: &apps) } else { previousGPU = [:] }
         return Array(apps.values)
     }
 
@@ -148,6 +154,15 @@ public final class AppUsageSampler: @unchecked Sendable {
             apps[key]?.cpu += cpu
             apps[key]?.memory += rssKB * 1024
         }
+    }
+
+    private func mergeGPU(elapsed: TimeInterval, into apps: inout [String: AppUsage]) {
+        let current = GPUClients.accumulatedTime()
+        for (pid, time) in current {
+            guard let before = previousGPU[pid], elapsed > 0.2, time >= before, let path = pathCache[pid] else { continue }
+            apps[Self.key(for: path)]?.gpu += min(100, Double(time - before) / (elapsed * 1_000_000_000) * 100)
+        }
+        previousGPU = current
     }
 
     /// `nettop` prints cumulative bytes per process as "name.pid,bytes_in,bytes_out,".

@@ -3,9 +3,10 @@ import AppKit
 import SweepwellKit
 
 /// The panel behind the menu bar broom, in the language of Control Center: no container,
-/// just separate pieces of Liquid Glass on a four-column grid. Capsules for the vitals,
-/// circles for one-tap chores, a large square for the processor, and full-width modules for
-/// the status, the glass dial and anything that opens up.
+/// just separate pieces of Liquid Glass on a four-column grid. A load strip whose CPU, GPU
+/// and Temp readings each drop down into their details, capsules for the other vitals,
+/// circles for one-tap chores, and full-width modules for the status, the glass dial and
+/// anything that opens up.
 struct MenuPanelView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openWindow) private var openWindow
@@ -27,18 +28,13 @@ struct MenuPanelView: View {
         GlassEffectContainer(spacing: PanelGrid.gap / 3) {
             VStack(spacing: PanelGrid.gap) {
                 statusModule(alerts)
-                LoadModule()
-                HStack(alignment: .top, spacing: PanelGrid.gap) {
-                    // Details open below this block, so an opened Disk trades places with
-                    // Memory: whichever is open sits on the bottom row, right above its detail.
-                    VStack(spacing: PanelGrid.gap) {
-                        ForEach(app.expandedVital == .disk ? [Vital.memory, .disk] : [.disk, .memory], id: \.self) { vital in
-                            vitalCapsule(vital)
-                        }
-                    }
-                    ProcessorSquare(expanded: app.expandedVital == .processor) { toggle(.processor) }
+                LoadModule(expanded: app.expandedVital) { toggle($0) }
+                detailIfExpanded(in: LoadModule.vitals)
+                HStack(spacing: PanelGrid.gap) {
+                    vitalCapsule(.disk)
+                    vitalCapsule(.memory)
                 }
-                detailIfExpanded(in: [.disk, .memory, .processor])
+                detailIfExpanded(in: [.disk, .memory])
                 HStack(spacing: PanelGrid.gap) {
                     vitalCapsule(.network)
                     awakeCircle
@@ -181,6 +177,8 @@ struct MenuPanelView: View {
         case .disk: AnyView(DiskBar(snapshot: s).frame(height: pt(5)).frame(maxHeight: .infinity))
         case .battery: AnyView(MeterBar(value: s.batteryLevel ?? 0, colors: vital.module.colors).frame(maxHeight: .infinity))
         case .processor: AnyView(Sparkline(values: app.cpuHistory, color: vital.module.colors[1], ceiling: 1))
+        case .graphics: AnyView(Sparkline(values: app.gpuHistory, color: vital.module.colors[1], ceiling: 1))
+        case .temperature: AnyView(Sparkline(values: app.temperatureHistory, color: vital.module.colors[1], ceiling: 1))
         }
     }
 
@@ -193,6 +191,10 @@ struct MenuPanelView: View {
         switch vital {
         case .processor:
             return lead([s.cpuTemperature.map { "\(Int($0.rounded())) °C" }, s.loadAverage.first.map { String(format: "load %.1f", $0) }].compactMap { $0 })
+        case .graphics:
+            return lead([s.gpuUsage.map { "\(Int(($0 * 100).rounded()))% busy" } ?? "Not reported"])
+        case .temperature:
+            return s.cpuTemperature.map { "Chip \(Int($0.rounded())) °C" } ?? "Not reported"
         case .memory:
             var tail = ["\(Format.memory(s.memoryUsed)) of \(Format.memory(s.memoryTotal)) in use"]
             if let swap = s.swap, swap.used > 256 << 20 { tail.append("\(Format.memory(swap.used)) swap") }
@@ -245,6 +247,10 @@ struct MenuPanelView: View {
             return ("Power \(level)", detail)
         case .processor:
             return ("\(Int((s.cpuUsage * 100).rounded()))%", top.map { "\($0.name) \(vital.describe($0))" } ?? "")
+        case .graphics:
+            return (s.gpuUsage.map { "\(Int(($0 * 100).rounded()))%" } ?? "–", top.map { "\($0.name) \(vital.describe($0))" } ?? "")
+        case .temperature:
+            return (s.cpuTemperature.map { "\(Int($0.rounded()))°" } ?? "–", "")
         }
     }
 
@@ -549,98 +555,77 @@ private struct WideModule<Content: View>: View {
     }
 }
 
-/// The big two-by-two square, like Now Playing: the processor, with its own graph.
-private struct ProcessorSquare: View {
-    @Environment(AppModel.self) private var app
-    let expanded: Bool
-    let action: () -> Void
-
-    var body: some View {
-        let s = app.snapshot
-        let top = Vital.processor.top(app.appUsage, limit: 1).first
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: pt(4)) {
-                HStack(alignment: .top) {
-                    IconDisc(symbol: Vital.processor.symbol, color: Module.startup.colors[1], on: true, size: pt(34))
-                    Spacer()
-                    if let t = s.cpuTemperature {
-                        Text("\(Int(t.rounded()))°").font(.panel(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(LoadLevel.temperature(t).color)
-                    }
-                }
-                Spacer(minLength: 0)
-                Text("\(Int((s.cpuUsage * 100).rounded()))%").font(.panel(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
-                Text(top.map { "\($0.name) \(Vital.processor.describe($0))" } ?? "Processor")
-                    .font(.panel(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
-                if let load = s.loadAverage.first {
-                    // The temperature already sits in the corner.
-                    Text(String(format: "Load %.1f", load)).font(.panel(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
-                }
-                Sparkline(values: app.cpuHistory, color: Module.startup.colors[1], ceiling: 1).frame(height: pt(22)).padding(.top, pt(2))
-            }
-            .padding(pt(14))
-            .frame(width: PanelGrid.double, height: PanelGrid.double)
-            .contentShape(RoundedRectangle(cornerRadius: pt(34), style: .continuous))
-        }
-        .buttonStyle(.plain).focusable(false)
-        .glassModule(RoundedRectangle(cornerRadius: pt(34), style: .continuous), interactive: true,
-                     tint: expanded ? Module.startup.colors[1].opacity(0.35) : nil)
-        .help("Processor: show what is using it")
-    }
-}
-
-/// Processor, graphics, memory and temperature side by side, each coloured by how hard it is
-/// working: green, yellow, orange, red.
+/// Processor, graphics and temperature side by side, each coloured by how hard it is working
+/// (green, yellow, orange, red). Each one drops down into its details below the strip. Memory
+/// has its own capsule, with its own drop-down, so it is not repeated here.
 private struct LoadModule: View {
     @Environment(AppModel.self) private var app
+    static let vitals: [Vital] = [.processor, .graphics, .temperature]
+    let expanded: Vital?
+    let toggle: (Vital) -> Void
 
     var body: some View {
         let s = app.snapshot
         WideModule {
-            HStack(spacing: pt(10)) {
-                cell("CPU", value: s.cpuUsage, text: percent(s.cpuUsage), level: .usage(s.cpuUsage))
+            HStack(spacing: pt(6)) {
+                cell(.processor, "CPU", value: s.cpuUsage, text: percent(s.cpuUsage), level: .usage(s.cpuUsage))
                 if let gpu = s.gpuUsage {
-                    cell("GPU", value: gpu, text: percent(gpu), level: .usage(gpu))
+                    cell(.graphics, "GPU", value: gpu, text: percent(gpu), level: .usage(gpu))
                 } else {
-                    cell("GPU", value: 0, text: "–", level: nil)
+                    cell(.graphics, "GPU", value: 0, text: "–", level: nil)
                 }
-                cell("RAM", value: s.memoryPressure, text: percent(s.memoryPressure), level: .memory(s.memoryPressure))
                 if let t = s.cpuTemperature {
                     // The bar spans 30–105 °C, the range a Mac actually lives in.
-                    cell("Temp", value: (t - 30) / 75, text: "\(Int(t.rounded()))°", level: .temperature(t))
+                    cell(.temperature, "Temp", value: (t - 30) / 75, text: "\(Int(t.rounded()))°", level: .temperature(t))
                 } else {
-                    cell("Temp", value: 0, text: "–", level: nil)
+                    cell(.temperature, "Temp", value: 0, text: "–", level: nil)
                 }
             }
+            .padding(.horizontal, pt(-6))
         }
         .help(help(s))
     }
 
     private func percent(_ fraction: Double) -> String { "\(Int((fraction * 100).rounded()))%" }
 
-    private func cell(_ title: String, value: Double, text: String, level: LoadLevel?) -> some View {
+    private func cell(_ vital: Vital, _ title: String, value: Double, text: String, level: LoadLevel?) -> some View {
         let color = level?.color ?? .secondary
-        return VStack(alignment: .leading, spacing: pt(4)) {
-            Text(title).font(.panel(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
-            Text(text).font(.panel(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
-                .foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.8)
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.track)
-                    Capsule().fill(color).frame(width: max(4, proxy.size.width * min(1, max(0, value))))
-                        .opacity(level == nil ? 0 : 1)
+        let open = expanded == vital
+        return Button { toggle(vital) } label: {
+            VStack(alignment: .leading, spacing: pt(4)) {
+                HStack(spacing: pt(4)) {
+                    Text(title).font(.panel(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.panel(size: 9, weight: .bold))
+                        .foregroundStyle(open ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+                        .rotationEffect(.degrees(open ? 180 : 0))
                 }
+                Text(text).font(.panel(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.8)
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.track)
+                        Capsule().fill(color).frame(width: max(4, proxy.size.width * min(1, max(0, value))))
+                            .opacity(level == nil ? 0 : 1)
+                    }
+                }
+                .frame(height: pt(5))
             }
-            .frame(height: pt(5))
+            .padding(.horizontal, pt(8)).padding(.vertical, pt(6))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(open ? AnyShapeStyle(Color.quietButton) : AnyShapeStyle(.clear),
+                        in: RoundedRectangle(cornerRadius: pt(14), style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: pt(14), style: .continuous))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain).focusable(false)
+        .help(open ? "Hide \(vital.title.lowercased()) details" : "Show \(vital.title.lowercased()) details and what is using it")
     }
 
     private func help(_ s: SystemSnapshot) -> String {
         var lines = ["Green: calm · Yellow: busy · Orange: heavy · Red: maxed out",
                      "CPU and GPU: share of the processor and graphics in use",
-                     "RAM: memory pressure, macOS's own measure (it keeps memory full on purpose)"]
-        lines.append(s.cpuTemperature == nil ? "Temperature: not reported on this Mac" : "Temp: processor temperature")
+                     "Click one for its details"]
+        lines.append(s.cpuTemperature == nil ? "Temperature: not reported on this Mac" : "Temp: hottest sensor on the chip")
         if s.gpuUsage == nil { lines.append("GPU: not reported on this Mac") }
         return lines.joined(separator: "\n")
     }
@@ -677,6 +662,17 @@ private struct VitalDetail: View {
     var body: some View {
         let s = app.snapshot
         VStack(alignment: .leading, spacing: pt(10)) {
+            switch vital {
+            case .processor:
+                history(app.cpuHistory, now: "\(Int((s.cpuUsage * 100).rounded()))%")
+                CoreBars(cores: s.cpuCores)
+            case .graphics:
+                history(app.gpuHistory, now: s.gpuUsage.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
+            case .temperature:
+                TemperatureList(readings: s.temperatures)
+            default:
+                EmptyView()
+            }
             Grid(alignment: .leading, horizontalSpacing: pt(12), verticalSpacing: pt(4)) {
                 ForEach(facts(s), id: \.0) { label, value in
                     GridRow {
@@ -718,6 +714,18 @@ private struct VitalDetail: View {
         }
     }
 
+    /// The last minute and a half, newest on the right, with the reading now beside it.
+    private func history(_ values: [Double], now: String) -> some View {
+        HStack(alignment: .bottom, spacing: pt(10)) {
+            Sparkline(values: values, color: vital.module.colors[1], ceiling: 1).frame(height: pt(34))
+            VStack(alignment: .trailing, spacing: pt(0)) {
+                Text(now).font(.panel(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("last 90 s").font(.panel(size: 9)).foregroundStyle(.tertiary)
+            }
+            .fixedSize()
+        }
+    }
+
     private var volumes: some View {
         VStack(spacing: pt(4)) {
             ForEach(app.volumes) { volume in
@@ -736,7 +744,9 @@ private struct VitalDetail: View {
 
     private var footnote: String {
         switch vital {
-        case .processor: "100% is one core of \(ProcessInfo.processInfo.activeProcessorCount). Helpers count with their app."
+        case .processor: "Per app, 100% is one core of \(ProcessInfo.processInfo.activeProcessorCount). Helpers count with their app."
+        case .graphics: "Share of the GPU's time, from the graphics driver."
+        case .temperature: "Heat follows power: these apps work the chip hardest."
         case .memory: "Real footprint, as Activity Monitor shows it."
         case .disk: "Live reads and writes, not space used."
         case .battery: "Estimated per app; macOS services are not included."
@@ -747,10 +757,26 @@ private struct VitalDetail: View {
     private func facts(_ s: SystemSnapshot) -> [(String, String)] {
         switch vital {
         case .processor:
-            var rows: [(String, String)] = []
+            var rows: [(String, String)] = [("Chip", CPUTopology.chip)]
+            let levels = CPUTopology.levels
+            rows.append(("Cores", levels.isEmpty ? "\(CPUTopology.cores)"
+                         : "\(CPUTopology.cores): " + levels.map { "\($0.cores) \($0.name)" }.joined(separator: " · ")))
+            rows.append(("Apps · System · Idle", [s.cpuUser, s.cpuSystem, max(0, 1 - s.cpuUsage)]
+                .map { "\(Int(($0 * 100).rounded()))%" }.joined(separator: " · ")))
             if s.loadAverage.count == 3 { rows.append(("Load 1 · 5 · 15 min", s.loadAverage.map { String(format: "%.1f", $0) }.joined(separator: " · "))) }
-            if let t = s.cpuTemperature { rows.append(("Hottest core", "\(Int(t.rounded())) °C")) }
-            rows.append(("Thermal state", thermal(s.thermalState)))
+            return rows
+        case .graphics:
+            guard let gpu = s.gpu else { return [("Graphics", "Not reported on this Mac")] }
+            var rows: [(String, String)] = []
+            if let model = gpu.model { rows.append(("Graphics", model + (gpu.cores.map { " · \($0) cores" } ?? ""))) }
+            if let renderer = gpu.renderer, let tiler = gpu.tiler {
+                rows.append(("Drawing · Geometry", "\(Int((renderer * 100).rounded()))% · \(Int((tiler * 100).rounded()))%"))
+            }
+            if let memory = gpu.memoryInUse { rows.append(("Graphics memory", "\(Format.memory(memory)) of shared RAM")) }
+            return rows
+        case .temperature:
+            var rows = [("Thermal state", thermal(s.thermalState))]
+            if let t = s.temperatures { rows.append(("Sensors", "\(t.dieSensors) across the processor and graphics")) }
             return rows
         case .memory:
             // Read by the sampler off the main thread, not here: this runs on every redraw.
@@ -995,5 +1021,67 @@ private struct MemoryActions: View {
             .padding(.horizontal, pt(10)).padding(.vertical, pt(5))
             .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .background(prominent ? AnyShapeStyle(Module.largeFiles.colors[1]) : AnyShapeStyle(Color.quietButton), in: Capsule())
+    }
+}
+
+/// Every core's load as a thin bar, coloured green to red like the load strip.
+private struct CoreBars: View {
+    let cores: [Double]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: pt(4)) {
+            Text("EACH CORE").font(.panel(size: 9, weight: .semibold)).kerning(0.6).foregroundStyle(.tertiary)
+            HStack(alignment: .bottom, spacing: pt(3)) {
+                if cores.isEmpty {
+                    Text("Measuring…").font(.panel(size: 11)).foregroundStyle(.tertiary).frame(height: pt(28))
+                }
+                ForEach(Array(cores.enumerated()), id: \.offset) { index, load in
+                    GeometryReader { proxy in
+                        ZStack(alignment: .bottom) {
+                            Capsule().fill(Color.track)
+                            Capsule().fill(LoadLevel.usage(load).color)
+                                .frame(height: max(pt(3), proxy.size.height * min(1, max(0, load))))
+                        }
+                    }
+                    .frame(height: pt(28))
+                    .help("Core \(index + 1): \(Int((load * 100).rounded()))%")
+                }
+            }
+        }
+    }
+}
+
+/// The chip, SSD and battery temperatures, each with a bar over the 30–105 °C a Mac lives in.
+private struct TemperatureList: View {
+    let readings: ThermalReadings?
+
+    var body: some View {
+        VStack(spacing: pt(6)) {
+            if let r = readings {
+                row("Chip, hottest", r.hottestDie)
+                row("Chip, average", r.averageDie)
+                if let ssd = r.ssd { row("SSD", ssd) }
+                if let battery = r.battery { row("Battery", battery) }
+            } else {
+                Text("This Mac does not report its temperatures.").font(.panel(size: 11)).foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func row(_ label: String, _ celsius: Double) -> some View {
+        let color = LoadLevel.temperature(celsius).color
+        return HStack(spacing: pt(10)) {
+            Text(label).font(.panel(size: 11)).foregroundStyle(.secondary).frame(width: pt(92), alignment: .leading)
+            GeometryReader { proxy in
+                Capsule().fill(Color.track)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(color).frame(width: max(pt(4), proxy.size.width * min(1, max(0, (celsius - 30) / 75))))
+                    }
+            }
+            .frame(height: pt(6))
+            Text("\(Int(celsius.rounded())) °C").font(.panel(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                .foregroundStyle(color).frame(width: pt(48), alignment: .trailing)
+        }
     }
 }

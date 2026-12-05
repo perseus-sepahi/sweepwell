@@ -30,9 +30,14 @@ Clicking the broom in the menu bar opens a status panel:
   uptime and how many watts the whole Mac is drawing.
 - **Heads-up rows** for what actually matters: memory pressure or heavy swap, a nearly full disk (with how much of it is purgeable), overheating, broken startup items and
   battery wear. Each has one action: Quit, Details or Scan.
-- **Load at a glance**: CPU, GPU, RAM (memory pressure) and processor temperature side by side,
-  each green, yellow, orange or red by how hard it is working.
-- **Live vitals**: processor, memory, disk, power and network, each with a graph and its top
+- **Load at a glance**: CPU, GPU and chip temperature side by side, each green, yellow, orange
+  or red by how hard it is working. Each one drops down into its details: for the CPU, a
+  90-second graph, a bar per core, the chip and its kinds of cores, apps/system/idle time,
+  load averages and the busiest apps; for the GPU, a graph, the graphics chip and core count,
+  drawing and geometry load, graphics memory and the apps using the GPU (from the driver's
+  per-app GPU time); for Temp, the hottest and average chip temperature, SSD and battery
+  temperatures, thermal state and the apps drawing the most power.
+- **Live vitals**: memory, disk, power and network, each with a graph or bar and its top
   consumer. Clicking a row opens it in place: the facts behind the number (load averages,
   swap, purgeable space, adapter wattage, VPN state, traffic since startup, and so on) and the
   apps using it, with Quit on hover.
@@ -50,9 +55,9 @@ Sweepwell uses the macOS 26 design, so it requires **macOS 26 or later**. Its lo
 Control Center: everything is a separate piece of Liquid Glass, with space around it.
 
 - **Menu bar panel**: no container, just modules on a four-column grid. The status module
-  (headline, Mac model, uptime, watts, up to three warnings), capsules for disk, memory,
-  network and power with their bars and graphs, a large square for the processor (usage, top
-  app, load, temperature, graph), captioned circles for chores (Keep Awake, Eject All, Empty
+  (headline, Mac model, uptime, watts, up to three warnings), the CPU/GPU/Temp load strip
+  with its drop-downs, capsules for disk, memory, network and power with their bars and
+  graphs, captioned circles for chores (Keep Awake, Eject All, Empty
   Trash, Smart Scan, Settings, Quit), the Glass dial, and a capsule that opens Sweepwell and
   shows the swept total. Icons sit in white badges, and a chore turns into a white circle
   while it is on. Opening a vital, or a chore's confirmation, morphs a new module out of the

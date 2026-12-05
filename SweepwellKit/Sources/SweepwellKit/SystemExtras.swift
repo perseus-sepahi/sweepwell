@@ -94,44 +94,68 @@ public final class ThermalSensors: @unchecked Sendable {
         self.getFloat = getFloat
     }
 
-    /// Sensors identified as CPU-die sensors, with the array that keeps them alive. Asking
-    /// every sensor for its name is most of the cost of a reading and the set never changes
-    /// while the Mac is up, so it is resolved once and refreshed only occasionally.
-    private var dieSensors: (services: CFArray, indexes: [Int], resolved: Date)?
+    /// Sensors sorted by what they sit on, with the array that keeps them alive. Asking every
+    /// sensor for its name is most of the cost of a reading and the set never changes while
+    /// the Mac is up, so it is resolved once and refreshed only occasionally.
+    private struct Groups { var die: [Int] = []; var ssd: [Int] = []; var battery: [Int] = [] }
+    private var resolved: (services: CFArray, groups: Groups, at: Date)?
 
-    private func resolveDieSensors() -> (services: CFArray, indexes: [Int])? {
-        if let cached = dieSensors, Date().timeIntervalSince(cached.resolved) < 600 { return (cached.services, cached.indexes) }
+    private func resolveSensors() -> (services: CFArray, groups: Groups)? {
+        if let cached = resolved, Date().timeIntervalSince(cached.at) < 600 { return (cached.services, cached.groups) }
         guard let services = copyServices(client)?.takeRetainedValue() else { return nil }
-        var die: [Int] = []
+        var groups = Groups()
         var all: [Int] = []
         for index in 0..<CFArrayGetCount(services) {
             guard let service = CFArrayGetValueAtIndex(services, index) else { continue }
-            all.append(index)
             let name = (copyProperty(service, "Product" as CFString)?.takeRetainedValue() as? String) ?? ""
-            // "PMU tdie*" on M1/M2, "pACC"/"eACC" cluster sensors on later chips.
-            if name.contains("tdie") || name.contains("ACC") { die.append(index) }
+            // "PMU tdie*" on M1/M2 and later, "pACC"/"eACC" cluster sensors on some chips.
+            if name.contains("tdie") || name.contains("ACC") { groups.die.append(index) }
+            else if name.contains("NAND") { groups.ssd.append(index) }
+            else if name.lowercased().contains("battery") { groups.battery.append(index) }
+            else if !name.contains("tdev"), !name.contains("tcal") { all.append(index) }
         }
-        let indexes = die.isEmpty ? all : die
-        dieSensors = (services, indexes, Date())
-        return (services, indexes)
+        if groups.die.isEmpty { groups.die = all }
+        resolved = (services, groups, Date())
+        return (services, groups)
+    }
+
+    private func read(_ indexes: [Int], in services: CFArray) -> [Double] {
+        indexes.compactMap { index in
+            guard let service = CFArrayGetValueAtIndex(services, index),
+                  let event = copyEvent(service, Self.temperatureEvent, 0, 0) else { return nil }
+            let value = getFloat(event, Self.temperatureField)
+            Unmanaged<AnyObject>.fromOpaque(event).release()
+            // Uncalibrated sensors report wild values (−9200 °C); never show those.
+            return value > 0 && value < 130 ? value : nil
+        }
+    }
+
+    /// Every temperature worth showing, in °C.
+    public func readings() -> ThermalReadings? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let (services, groups) = resolveSensors() else { return nil }
+        let die = read(groups.die, in: services)
+        guard let hottest = die.max() else { return nil }
+        let ssd = read(groups.ssd, in: services)
+        let battery = read(groups.battery, in: services)
+        return ThermalReadings(hottestDie: hottest, averageDie: die.reduce(0, +) / Double(die.count), dieSensors: die.count,
+                               ssd: ssd.max(), battery: battery.isEmpty ? nil : battery.reduce(0, +) / Double(battery.count))
     }
 
     /// The hottest CPU die sensor, in °C: the figure temperature monitors conventionally show,
     /// since one busy core throttles the chip long before the average moves.
-    public func cpuTemperature() -> Double? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let (services, indexes) = resolveDieSensors() else { return nil }
-        var hottest: Double?
-        for index in indexes {
-            guard let service = CFArrayGetValueAtIndex(services, index),
-                  let event = copyEvent(service, Self.temperatureEvent, 0, 0) else { continue }
-            let value = getFloat(event, Self.temperatureField)
-            Unmanaged<AnyObject>.fromOpaque(event).release()
-            if value > 0, value < 130 { hottest = max(hottest ?? 0, value) }
-        }
-        return hottest
-    }
+    public func cpuTemperature() -> Double? { readings()?.hottestDie }
+}
+
+/// The chip's temperatures. Apple silicon has no separate graphics sensor: the die sensors
+/// cover the processor and graphics cores alike.
+public struct ThermalReadings: Sendable, Equatable {
+    public var hottestDie: Double
+    public var averageDie: Double
+    public var dieSensors: Int
+    public var ssd: Double?
+    public var battery: Double?
 }
 
 // MARK: - Battery health

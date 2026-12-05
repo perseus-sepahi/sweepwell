@@ -392,5 +392,30 @@ final class ModuleTests: XCTestCase {
     func testReadsTheGPUOnThisMac() throws {
         guard let usage = GPUUsage.current() else { throw XCTSkip("this Mac's GPU driver reports no statistics") }
         XCTAssert((0...1).contains(usage))
+        let stats = try XCTUnwrap(GPUStats.current())
+        print("GPU: \(stats.model ?? "?") · \(stats.cores ?? 0) cores · renderer \(stats.renderer ?? -1) · \(stats.memoryInUse ?? 0) bytes")
+        XCTAssertNotNil(stats.model)
+        XCTAssertFalse(GPUClients.accumulatedTime().isEmpty, "WindowServer always draws with the GPU")
+    }
+
+    func testReadsGPUClientCreators() {
+        XCTAssertEqual(GPUClients.pid(in: "pid 405, WindowServer"), 405)
+        XCTAssertNil(GPUClients.pid(in: "kernel"))
+    }
+
+    func testReadsEveryCoreAndTheChip() throws {
+        let sampler = SystemSampler()
+        _ = sampler.sample()
+        Thread.sleep(forTimeInterval: 0.3)
+        let snapshot = sampler.sample()
+        XCTAssertEqual(snapshot.cpuCores.count, CPUTopology.cores)
+        XCTAssertTrue(snapshot.cpuCores.allSatisfy { (0...1).contains($0) })
+        XCTAssertLessThanOrEqual(snapshot.cpuUser + snapshot.cpuSystem, snapshot.cpuUsage + 0.0001)
+        XCTAssertFalse(CPUTopology.chip.isEmpty)
+        if !CPUTopology.levels.isEmpty { XCTAssertEqual(CPUTopology.levels.map(\.cores).reduce(0, +), CPUTopology.cores) }
+        if let t = snapshot.temperatures {
+            print("Die \(t.hottestDie) / \(t.averageDie) over \(t.dieSensors), SSD \(t.ssd ?? -1), battery \(t.battery ?? -1)")
+            XCTAssertLessThanOrEqual(t.averageDie, t.hottestDie)
+        }
     }
 }

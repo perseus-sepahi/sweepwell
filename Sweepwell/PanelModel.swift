@@ -4,15 +4,17 @@ import SweepwellKit
 
 // MARK: - Vitals
 
-/// One row of the menu bar panel. Each can open up into the apps behind its number.
+/// One reading in the menu bar panel. Each can open up into the details and apps behind it.
 enum Vital: String, CaseIterable, Identifiable {
-    case processor, memory, disk, battery, network
+    case processor, graphics, temperature, memory, disk, battery, network
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .processor: "Processor"
+        case .graphics: "Graphics"
+        case .temperature: "Temperature"
         case .memory: "Memory"
         case .disk: "Disk"
         case .battery: "Power"
@@ -23,6 +25,8 @@ enum Vital: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .processor: "cpu.fill"
+        case .graphics: "square.stack.3d.up.fill"
+        case .temperature: "thermometer.medium"
         case .memory: "memorychip.fill"
         case .disk: "internaldrive.fill"
         case .battery: "bolt.fill"
@@ -33,6 +37,8 @@ enum Vital: String, CaseIterable, Identifiable {
     var module: Module {
         switch self {
         case .processor: .startup
+        case .graphics: .duplicates
+        case .temperature: .junk
         case .memory: .largeFiles
         case .disk: .spaceLens
         case .battery: .maintenance
@@ -44,6 +50,8 @@ enum Vital: String, CaseIterable, Identifiable {
     var rankingLabel: String {
         switch self {
         case .processor: "Busiest apps"
+        case .graphics: "Using the graphics"
+        case .temperature: "Drawing the most power"
         case .memory: "Largest memory footprint"
         case .disk: "Reading and writing now"
         case .battery: "Drawing the most power"
@@ -54,6 +62,8 @@ enum Vital: String, CaseIterable, Identifiable {
     func value(of app: AppUsage) -> Double {
         switch self {
         case .processor: app.cpu
+        case .graphics: app.gpu
+        case .temperature: app.power
         case .memory: Double(app.memory)
         case .disk: app.diskRead + app.diskWrite
         case .battery: app.power
@@ -65,6 +75,8 @@ enum Vital: String, CaseIterable, Identifiable {
     var floor: Double {
         switch self {
         case .processor: 0.5
+        case .graphics: 0.2
+        case .temperature: 0.02
         case .memory: Double(30 << 20)
         case .disk: 4096
         case .battery: 0.02
@@ -77,7 +89,8 @@ enum Vital: String, CaseIterable, Identifiable {
         case .processor: "\(String(format: app.cpu < 10 ? "%.1f" : "%.0f", app.cpu))%"
         case .memory: Format.memory(app.memory)
         case .disk: "R \(Self.rate(app.diskRead)) · W \(Self.rate(app.diskWrite))"
-        case .battery: app.power < 1 ? "\(Int((app.power * 1000).rounded())) mW" : String(format: "%.1f W", app.power)
+        case .graphics: "\(String(format: app.gpu < 10 ? "%.1f" : "%.0f", app.gpu))%"
+        case .battery, .temperature: app.power < 1 ? "\(Int((app.power * 1000).rounded())) mW" : String(format: "%.1f W", app.power)
         case .network: "↓ \(Self.rate(app.networkIn)) · ↑ \(Self.rate(app.networkOut))"
         }
     }
@@ -138,7 +151,7 @@ extension AppModel {
         if let temperature = s.cpuTemperature, temperature >= 90 {
             found.append(PanelAlert(id: "hot", severity: .urgent, symbol: "thermometer.high",
                                     title: "Running hot at \(Int(temperature)) °C",
-                                    detail: "macOS slows the chip down to cool it.", action: .expand(.processor)))
+                                    detail: "macOS slows the chip down to cool it.", action: .expand(.temperature)))
         }
         if s.memoryPressure > 0.8 {
             found.append(PanelAlert(id: "pressure", severity: .urgent, symbol: "memorychip.fill",

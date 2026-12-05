@@ -37,6 +37,8 @@ final class AppModel {
     /// graph never draws a line straight across the minutes the panel was closed.
     var networkHistory: [(down: Double, up: Double)] = []
     var cpuHistory: [Double] = []
+    var gpuHistory: [Double] = []
+    var temperatureHistory: [Double] = []
     var pressureHistory: [Double] = []
     private var lastSample: Date?
     var panelMessage: String?
@@ -125,6 +127,8 @@ final class AppModel {
         if let lastSample, Date().timeIntervalSince(lastSample) > 10 {
             networkHistory = []
             cpuHistory = []
+            gpuHistory = []
+            temperatureHistory = []
             pressureHistory = []
         }
         lastSample = Date()
@@ -133,8 +137,11 @@ final class AppModel {
         if volumes != self.volumes { self.volumes = volumes }
         networkHistory = Array((networkHistory + [(snapshot.networkIn, snapshot.networkOut)]).suffix(45))
         cpuHistory = Array((cpuHistory + [snapshot.cpuUsage]).suffix(45))
+        gpuHistory = Array((gpuHistory + [snapshot.gpuUsage ?? 0]).suffix(45))
+        // Scaled to the 30–105 °C a Mac lives in, so it shares the graphs' 0…1 scale.
+        temperatureHistory = Array((temperatureHistory + [snapshot.cpuTemperature.map { min(1, max(0, ($0 - 30) / 75)) } ?? 0]).suffix(45))
         pressureHistory = Array((pressureHistory + [snapshot.memoryPressure]).suffix(45))
-        if panelVisible { await sampleAppUsage(includeNetwork: expandedVital == .network) }
+        if panelVisible { await sampleAppUsage(includeNetwork: expandedVital == .network, includeGPU: expandedVital == .graphics) }
     }
 
     private func autoCleanWhenReady() {
@@ -186,9 +193,9 @@ final class AppModel {
 
     // MARK: Menu bar panel
 
-    func sampleAppUsage(includeNetwork: Bool) async {
+    func sampleAppUsage(includeNetwork: Bool, includeGPU: Bool = false) async {
         let sampler = usageSampler
-        appUsage = await Task.detached { sampler.sample(includeNetwork: includeNetwork) }.value
+        appUsage = await Task.detached { sampler.sample(includeNetwork: includeNetwork, includeGPU: includeGPU) }.value
     }
 
     func eject(_ volume: ExternalVolume) {

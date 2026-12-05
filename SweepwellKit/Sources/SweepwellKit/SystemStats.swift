@@ -24,7 +24,15 @@ public struct SystemSnapshot: Sendable {
     /// °C, nil when the sensors are not readable on this Mac.
     public var cpuTemperature: Double?
     /// Graphics processor use, 0…1. Nil where the driver does not report it.
-    public var gpuUsage: Double?
+    public var gpuUsage: Double? { gpu?.device }
+    public var gpu: GPUStats?
+    /// Chip, SSD and battery temperatures; `cpuTemperature` is the hottest die sensor.
+    public var temperatures: ThermalReadings?
+    /// Each core's use since the previous sample, 0…1, in the kernel's core order.
+    public var cpuCores: [Double] = []
+    /// The share of all cores spent in apps (user) and in the kernel (system), 0…1.
+    public var cpuUser: Double = 0
+    public var cpuSystem: Double = 0
     /// Bytes per second over the physical network interfaces.
     public var networkIn: Double = 0
     public var networkOut: Double = 0
@@ -52,7 +60,8 @@ public struct SystemSnapshot: Sendable {
 /// Samples machine-wide counters. CPU load is a delta between two reads, so keep one
 /// sampler alive and call `sample()` on a timer.
 public final class SystemSampler: @unchecked Sendable {
-    private var previousTicks: (busy: UInt64, total: UInt64)?
+    private var previousTicks: (user: UInt64, system: UInt64, busy: UInt64, total: UInt64)?
+    private var previousCores: [(busy: UInt64, total: UInt64)] = []
     private var previousNetwork: (counters: NetworkCounters, time: Date)?
     private var cachedBattery: (health: BatteryHealth?, time: Date)?
     private var cachedDisk: (space: DiskSpace?, time: Date)?
@@ -63,15 +72,17 @@ public final class SystemSampler: @unchecked Sendable {
 
     public func sample() -> SystemSnapshot {
         var snapshot = SystemSnapshot()
-        snapshot.cpuUsage = cpuUsage()
+        readCPU(into: &snapshot)
+        snapshot.cpuCores = coreUsage()
         readMemory(into: &snapshot)
         readDisk(into: &snapshot)
         readBattery(into: &snapshot)
         snapshot.uptime = ProcessInfo.processInfo.systemUptime
         snapshot.thermalState = ProcessInfo.processInfo.thermalState
         snapshot.memoryPressure = MemoryPressure.current() ?? snapshot.memoryFraction
-        snapshot.cpuTemperature = thermal?.cpuTemperature()
-        snapshot.gpuUsage = GPUUsage.current()
+        snapshot.temperatures = thermal?.readings()
+        snapshot.cpuTemperature = snapshot.temperatures?.hottestDie
+        snapshot.gpu = GPUStats.current()
         readNetwork(into: &snapshot)
         readBatteryHealth(into: &snapshot)
         snapshot.swap = SwapUsage.current()
@@ -110,7 +121,7 @@ public final class SystemSampler: @unchecked Sendable {
         snapshot.batteryHealth = health?.capacity
     }
 
-    private func cpuUsage() -> Double {
+    private func readCPU(into snapshot: inout SystemSnapshot) {
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {
@@ -118,15 +129,43 @@ public final class SystemSampler: @unchecked Sendable {
                 host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
             }
         }
-        guard result == KERN_SUCCESS else { return 0 }
+        guard result == KERN_SUCCESS else { return }
         let user = UInt64(info.cpu_ticks.0), system = UInt64(info.cpu_ticks.1)
         let idle = UInt64(info.cpu_ticks.2), nice = UInt64(info.cpu_ticks.3)
         let busy = user + system + nice
         let total = busy + idle
+        lock.withLock {
+            defer { previousTicks = (user + nice, system, busy, total) }
+            guard let previous = previousTicks, total > previous.total else { return }
+            let span = Double(total - previous.total)
+            snapshot.cpuUsage = Double(busy &- previous.busy) / span
+            snapshot.cpuUser = Double((user + nice) &- previous.user) / span
+            snapshot.cpuSystem = Double(system &- previous.system) / span
+        }
+    }
+
+    private func coreUsage() -> [Double] {
+        var cpuCount: natural_t = 0
+        var info: processor_info_array_t?
+        var infoCount: mach_msg_type_number_t = 0
+        guard host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &cpuCount, &info, &infoCount) == KERN_SUCCESS,
+              let info else { return [] }
+        defer { vm_deallocate(mach_task_self_, vm_address_t(bitPattern: info), vm_size_t(Int(infoCount) * MemoryLayout<integer_t>.stride)) }
+        let states = Int(CPU_STATE_MAX)
+        let current: [(busy: UInt64, total: UInt64)] = (0..<Int(cpuCount)).map { core in
+            let base = core * states
+            let user = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_USER)]))
+            let system = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_SYSTEM)]))
+            let nice = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_NICE)]))
+            let idle = UInt64(UInt32(bitPattern: info[base + Int(CPU_STATE_IDLE)]))
+            return (user + system + nice, user + system + nice + idle)
+        }
         return lock.withLock {
-            defer { previousTicks = (busy, total) }
-            guard let previous = previousTicks, total > previous.total else { return 0 }
-            return Double(busy - previous.busy) / Double(total - previous.total)
+            defer { previousCores = current }
+            guard previousCores.count == current.count else { return [] }
+            return zip(current, previousCores).map { now, before in
+                now.total > before.total ? min(1, Double(now.busy &- before.busy) / Double(now.total - before.total)) : 0
+            }
         }
     }
 
@@ -209,5 +248,39 @@ public enum ProcessList {
             return ProcessSample(pid: pid, name: (path as NSString).lastPathComponent,
                                  executablePath: path, cpu: cpu, memory: rssKB * 1024)
         }
+    }
+}
+
+/// The processor as built: its name and its kinds of cores. Fixed for the life of the Mac.
+public enum CPUTopology {
+    public struct Level: Sendable, Hashable {
+        /// "Performance", "Efficiency", or "Super" on chips that name it so.
+        public let name: String
+        public let cores: Int
+    }
+
+    public static let chip: String = sysctlString("machdep.cpu.brand_string") ?? "Processor"
+    public static let cores: Int = ProcessInfo.processInfo.activeProcessorCount
+
+    public static let levels: [Level] = {
+        guard let count = sysctlInt("hw.nperflevels"), count > 0 else { return [] }
+        return (0..<count).compactMap { index in
+            guard let cores = sysctlInt("hw.perflevel\(index).logicalcpu"), cores > 0 else { return nil }
+            return Level(name: sysctlString("hw.perflevel\(index).name") ?? "Level \(index)", cores: cores)
+        }
+    }()
+
+    private static func sysctlString(_ name: String) -> String? {
+        var size = 0
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: size)
+        guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
+        return String(cString: buffer)
+    }
+
+    private static func sysctlInt(_ name: String) -> Int? {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname(name, &value, &size, nil, 0) == 0 ? Int(value) : nil
     }
 }
