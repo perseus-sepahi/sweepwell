@@ -614,8 +614,9 @@ private struct LoadModule: View {
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
                 // The suffix (a fan's top speed) sits small after the reading, on its baseline.
-                (Text(text).font(.panel(size: 17, weight: .bold, design: .rounded)).foregroundStyle(color)
-                    + Text(suffix ?? "").font(.panel(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(.secondary))
+                let reading = Text(text).font(.panel(size: 17, weight: .bold, design: .rounded)).foregroundStyle(color)
+                let tail = Text(suffix ?? "").font(.panel(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+                Text("\(reading)\(tail)")
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
@@ -1143,8 +1144,9 @@ private struct FanList: View {
                             }
                     }
                     .frame(height: pt(6))
-                    (Text(fan.isSpinning ? FanText.rpm(fan.rpm) : "Off").foregroundStyle(fan.isSpinning ? color : .secondary)
-                        + Text(" / \(FanText.rpm(fan.maximum)) rpm").foregroundStyle(.tertiary))
+                    let now = Text(fan.isSpinning ? FanText.rpm(fan.rpm) : "Off").foregroundStyle(fan.isSpinning ? color : .secondary)
+                    let top = Text(" / \(FanText.rpm(fan.maximum)) rpm").foregroundStyle(.tertiary)
+                    Text("\(now)\(top)")
                         .font(.panel(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
                         .frame(width: pt(112), alignment: .trailing)
                 }
