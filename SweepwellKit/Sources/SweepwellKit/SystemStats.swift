@@ -28,6 +28,8 @@ public struct SystemSnapshot: Sendable {
     public var gpu: GPUStats?
     /// Chip, SSD and battery temperatures; `cpuTemperature` is the hottest die sensor.
     public var temperatures: ThermalReadings?
+    /// Every fan's speed and range. Empty on a Mac without fans or where the SMC is unreadable.
+    public var fans: [FanReading] = []
     /// Each core's use since the previous sample, 0…1, in the kernel's core order.
     public var cpuCores: [Double] = []
     /// The share of all cores spent in apps (user) and in the kernel (system), 0…1.
@@ -52,6 +54,9 @@ public struct SystemSnapshot: Sendable {
 
     public var diskPurgeable: Int64 { max(0, diskAvailable - diskFree) }
 
+    /// The fan working hardest, relative to its own top speed.
+    public var busiestFan: FanReading? { fans.max { $0.fraction < $1.fraction } }
+
     public var memoryFraction: Double { memoryTotal > 0 ? Double(memoryUsed) / Double(memoryTotal) : 0 }
     public var diskUsed: Int64 { max(0, diskTotal - diskAvailable) }
     public var diskFraction: Double { diskTotal > 0 ? Double(diskUsed) / Double(diskTotal) : 0 }
@@ -66,6 +71,7 @@ public final class SystemSampler: @unchecked Sendable {
     private var cachedBattery: (health: BatteryHealth?, time: Date)?
     private var cachedDisk: (space: DiskSpace?, time: Date)?
     private let thermal = ThermalSensors()
+    private let fanSensors = FanSensors()
     private let lock = NSLock()
 
     public init() {}
@@ -82,6 +88,7 @@ public final class SystemSampler: @unchecked Sendable {
         snapshot.memoryPressure = MemoryPressure.current() ?? snapshot.memoryFraction
         snapshot.temperatures = thermal?.readings()
         snapshot.cpuTemperature = snapshot.temperatures?.hottestDie
+        snapshot.fans = fanSensors?.readings() ?? []
         snapshot.gpu = GPUStats.current()
         readNetwork(into: &snapshot)
         readBatteryHealth(into: &snapshot)

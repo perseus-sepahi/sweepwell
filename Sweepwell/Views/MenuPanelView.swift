@@ -179,6 +179,7 @@ struct MenuPanelView: View {
         case .processor: AnyView(Sparkline(values: app.cpuHistory, color: vital.module.colors[1], ceiling: 1))
         case .graphics: AnyView(Sparkline(values: app.gpuHistory, color: vital.module.colors[1], ceiling: 1))
         case .temperature: AnyView(Sparkline(values: app.temperatureHistory, color: vital.module.colors[1], ceiling: 1))
+        case .fans: AnyView(Sparkline(values: app.fanHistory, color: vital.module.colors[1], ceiling: 1))
         }
     }
 
@@ -195,6 +196,8 @@ struct MenuPanelView: View {
             return lead([s.gpuUsage.map { "\(Int(($0 * 100).rounded()))% busy" } ?? "Not reported"])
         case .temperature:
             return s.cpuTemperature.map { "Chip \(Int($0.rounded())) °C" } ?? "Not reported"
+        case .fans:
+            return s.fans.isEmpty ? "No fans" : s.fans.map { "\(FanText.rpm($0.rpm)) of \(FanText.rpm($0.maximum)) rpm" }.joined(separator: " · ")
         case .memory:
             var tail = ["\(Format.memory(s.memoryUsed)) of \(Format.memory(s.memoryTotal)) in use"]
             if let swap = s.swap, swap.used > 256 << 20 { tail.append("\(Format.memory(swap.used)) swap") }
@@ -251,6 +254,8 @@ struct MenuPanelView: View {
             return (s.gpuUsage.map { "\(Int(($0 * 100).rounded()))%" } ?? "–", top.map { "\($0.name) \(vital.describe($0))" } ?? "")
         case .temperature:
             return (s.cpuTemperature.map { "\(Int($0.rounded()))°" } ?? "–", "")
+        case .fans:
+            return (s.busiestFan.map { FanText.rpm($0.rpm) } ?? "–", s.busiestFan.map { "of \(FanText.rpm($0.maximum)) rpm" } ?? "")
         }
     }
 
@@ -560,12 +565,15 @@ private struct WideModule<Content: View>: View {
 /// has its own capsule, with its own drop-down, so it is not repeated here.
 private struct LoadModule: View {
     @Environment(AppModel.self) private var app
-    static let vitals: [Vital] = [.processor, .graphics, .temperature]
+    static let vitals: [Vital] = [.processor, .graphics, .temperature, .fans]
     let expanded: Vital?
     let toggle: (Vital) -> Void
 
     var body: some View {
         let s = app.snapshot
+        // The fan reads "5,210 / 5,777", twice as long as "34%", so it gets a wider slot. The
+        // strip's inner width is the module's less its padding (16 a side, reclaimed by 6) and gaps.
+        let slot = (PanelGrid.width - pt(20) - pt(6) * CGFloat(s.busiestFan == nil ? 2 : 3)) / (s.busiestFan == nil ? 3 : 4.6)
         WideModule {
             HStack(spacing: pt(6)) {
                 cell(.processor, "CPU", value: s.cpuUsage, text: percent(s.cpuUsage), level: .usage(s.cpuUsage))
@@ -580,6 +588,11 @@ private struct LoadModule: View {
                 } else {
                     cell(.temperature, "Temp", value: 0, text: "–", level: nil)
                 }
+                // Macs without fans (MacBook Air) keep the three-cell strip.
+                if let fan = s.busiestFan {
+                    cell(.fans, "Fan", value: fan.fraction, text: fan.isSpinning ? FanText.rpm(fan.rpm) : "Off",
+                         level: fan.isSpinning ? .usage(fan.fraction) : nil, suffix: " / \(FanText.rpm(fan.maximum))", width: slot * 1.6)
+                }
             }
             .padding(.horizontal, pt(-6))
         }
@@ -588,7 +601,7 @@ private struct LoadModule: View {
 
     private func percent(_ fraction: Double) -> String { "\(Int((fraction * 100).rounded()))%" }
 
-    private func cell(_ vital: Vital, _ title: String, value: Double, text: String, level: LoadLevel?) -> some View {
+    private func cell(_ vital: Vital, _ title: String, value: Double, text: String, level: LoadLevel?, suffix: String? = nil, width: CGFloat? = nil) -> some View {
         let color = level?.color ?? .secondary
         let open = expanded == vital
         return Button { toggle(vital) } label: {
@@ -600,8 +613,10 @@ private struct LoadModule: View {
                         .foregroundStyle(open ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
                         .rotationEffect(.degrees(open ? 180 : 0))
                 }
-                Text(text).font(.panel(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.8)
+                // The suffix (a fan's top speed) sits small after the reading, on its baseline.
+                (Text(text).font(.panel(size: 17, weight: .bold, design: .rounded)).foregroundStyle(color)
+                    + Text(suffix ?? "").font(.panel(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(.secondary))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.track)
@@ -612,7 +627,8 @@ private struct LoadModule: View {
                 .frame(height: pt(5))
             }
             .padding(.horizontal, pt(8)).padding(.vertical, pt(6))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: width ?? .infinity, alignment: .leading)
+            .frame(width: width)
             .background(open ? AnyShapeStyle(Color.quietButton) : AnyShapeStyle(.clear),
                         in: RoundedRectangle(cornerRadius: pt(14), style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: pt(14), style: .continuous))
@@ -627,6 +643,7 @@ private struct LoadModule: View {
                      "Click one for its details"]
         lines.append(s.cpuTemperature == nil ? "Temperature: not reported on this Mac" : "Temp: hottest sensor on the chip")
         if s.gpuUsage == nil { lines.append("GPU: not reported on this Mac") }
+        if let fan = s.busiestFan { lines.append("Fan: rpm now / the most it can spin, for the busiest fan (\(FanText.rpm(fan.maximum)))") }
         return lines.joined(separator: "\n")
     }
 }
@@ -670,6 +687,9 @@ private struct VitalDetail: View {
                 history(app.gpuHistory, now: s.gpuUsage.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
             case .temperature:
                 TemperatureList(readings: s.temperatures)
+            case .fans:
+                history(app.fanHistory, now: s.busiestFan.map { $0.isSpinning ? FanText.rpm($0.rpm) : "Off" } ?? "–")
+                FanList(fans: s.fans)
             default:
                 EmptyView()
             }
@@ -747,6 +767,7 @@ private struct VitalDetail: View {
         case .processor: "Per app, 100% is one core of \(ProcessInfo.processInfo.activeProcessorCount). Helpers count with their app."
         case .graphics: "Share of the GPU's time, from the graphics driver."
         case .temperature: "Heat follows power: these apps work the chip hardest."
+        case .fans: "Fans follow heat, and heat follows power: these apps work the chip hardest."
         case .memory: "Real footprint, as Activity Monitor shows it."
         case .disk: "Live reads and writes, not space used."
         case .battery: "Estimated per app; macOS services are not included."
@@ -777,6 +798,14 @@ private struct VitalDetail: View {
         case .temperature:
             var rows = [("Thermal state", thermal(s.thermalState))]
             if let t = s.temperatures { rows.append(("Sensors", "\(t.dieSensors) across the processor and graphics")) }
+            return rows
+        case .fans:
+            var rows = [("Thermal state", thermal(s.thermalState))]
+            rows.append(("Fans", s.fans.isEmpty ? "None on this Mac" : "\(s.fans.count)"))
+            for fan in s.fans {
+                rows.append((s.fans.count == 1 ? "Speed range" : "Fan \(fan.index + 1) range",
+                             "\(FanText.rpm(fan.minimum))–\(FanText.rpm(fan.maximum)) rpm"))
+            }
             return rows
         case .memory:
             // Read by the sampler off the main thread, not here: this runs on every redraw.
@@ -1082,6 +1111,44 @@ private struct TemperatureList: View {
             .frame(height: pt(6))
             Text("\(Int(celsius.rounded())) °C").font(.panel(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
                 .foregroundStyle(color).frame(width: pt(48), alignment: .trailing)
+        }
+    }
+}
+
+enum FanText {
+    /// "2,150": whole revolutions per minute, grouped the way the system formats numbers.
+    static func rpm(_ value: Double) -> String { Int(value.rounded()).formatted() }
+}
+
+/// Each fan's speed now against the fastest it can spin, with a bar over its full range.
+private struct FanList: View {
+    let fans: [FanReading]
+
+    var body: some View {
+        VStack(spacing: pt(6)) {
+            if fans.isEmpty {
+                Text("This Mac has no fans, or does not report them.").font(.panel(size: 11)).foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ForEach(fans) { fan in
+                let color = LoadLevel.usage(fan.fraction).color
+                HStack(spacing: pt(10)) {
+                    Text(fans.count == 1 ? "Fan" : "Fan \(fan.index + 1)").font(.panel(size: 11)).foregroundStyle(.secondary)
+                        .frame(width: pt(44), alignment: .leading)
+                    GeometryReader { proxy in
+                        Capsule().fill(Color.track)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(color).frame(width: max(pt(4), proxy.size.width * fan.fraction))
+                                    .opacity(fan.isSpinning ? 1 : 0)
+                            }
+                    }
+                    .frame(height: pt(6))
+                    (Text(fan.isSpinning ? FanText.rpm(fan.rpm) : "Off").foregroundStyle(fan.isSpinning ? color : .secondary)
+                        + Text(" / \(FanText.rpm(fan.maximum)) rpm").foregroundStyle(.tertiary))
+                        .font(.panel(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                        .frame(width: pt(112), alignment: .trailing)
+                }
+            }
         }
     }
 }

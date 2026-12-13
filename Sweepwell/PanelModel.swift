@@ -6,7 +6,7 @@ import SweepwellKit
 
 /// One reading in the menu bar panel. Each can open up into the details and apps behind it.
 enum Vital: String, CaseIterable, Identifiable {
-    case processor, graphics, temperature, memory, disk, battery, network
+    case processor, graphics, temperature, fans, memory, disk, battery, network
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum Vital: String, CaseIterable, Identifiable {
         case .processor: "Processor"
         case .graphics: "Graphics"
         case .temperature: "Temperature"
+        case .fans: "Fans"
         case .memory: "Memory"
         case .disk: "Disk"
         case .battery: "Power"
@@ -27,6 +28,7 @@ enum Vital: String, CaseIterable, Identifiable {
         case .processor: "cpu.fill"
         case .graphics: "square.stack.3d.up.fill"
         case .temperature: "thermometer.medium"
+        case .fans: "fan.fill"
         case .memory: "memorychip.fill"
         case .disk: "internaldrive.fill"
         case .battery: "bolt.fill"
@@ -39,6 +41,7 @@ enum Vital: String, CaseIterable, Identifiable {
         case .processor: .startup
         case .graphics: .duplicates
         case .temperature: .junk
+        case .fans: .junk
         case .memory: .largeFiles
         case .disk: .spaceLens
         case .battery: .maintenance
@@ -51,7 +54,7 @@ enum Vital: String, CaseIterable, Identifiable {
         switch self {
         case .processor: "Busiest apps"
         case .graphics: "Using the graphics"
-        case .temperature: "Drawing the most power"
+        case .temperature, .fans: "Drawing the most power"
         case .memory: "Largest memory footprint"
         case .disk: "Reading and writing now"
         case .battery: "Drawing the most power"
@@ -63,7 +66,7 @@ enum Vital: String, CaseIterable, Identifiable {
         switch self {
         case .processor: app.cpu
         case .graphics: app.gpu
-        case .temperature: app.power
+        case .temperature, .fans: app.power
         case .memory: Double(app.memory)
         case .disk: app.diskRead + app.diskWrite
         case .battery: app.power
@@ -76,7 +79,7 @@ enum Vital: String, CaseIterable, Identifiable {
         switch self {
         case .processor: 0.5
         case .graphics: 0.2
-        case .temperature: 0.02
+        case .temperature, .fans: 0.02
         case .memory: Double(30 << 20)
         case .disk: 4096
         case .battery: 0.02
@@ -90,7 +93,7 @@ enum Vital: String, CaseIterable, Identifiable {
         case .memory: Format.memory(app.memory)
         case .disk: "R \(Self.rate(app.diskRead)) · W \(Self.rate(app.diskWrite))"
         case .graphics: "\(String(format: app.gpu < 10 ? "%.1f" : "%.0f", app.gpu))%"
-        case .battery, .temperature: app.power < 1 ? "\(Int((app.power * 1000).rounded())) mW" : String(format: "%.1f W", app.power)
+        case .battery, .temperature, .fans: app.power < 1 ? "\(Int((app.power * 1000).rounded())) mW" : String(format: "%.1f W", app.power)
         case .network: "↓ \(Self.rate(app.networkIn)) · ↑ \(Self.rate(app.networkOut))"
         }
     }

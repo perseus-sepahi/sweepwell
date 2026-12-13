@@ -120,11 +120,29 @@ final class ModuleTests: XCTestCase {
         } else {
             print("CPU temperature: sensors not available")
         }
+        let fans = FanSensors()?.readings() ?? []
+        print("Fans:", fans.map { "\(Int($0.rpm)) of \(Int($0.maximum)) rpm" })
+        for fan in fans {
+            XCTAssertTrue((500...10_000).contains(fan.maximum), "\(fan)")
+            XCTAssertTrue((0...fan.maximum * 1.1).contains(fan.rpm), "\(fan)")
+            XCTAssertLessThanOrEqual(fan.minimum, fan.maximum)
+        }
         if let battery = BatteryHealth.current() {
             print("Battery: \(battery.cycleCount) cycles, \(Int(battery.capacity * 100))% capacity")
             XCTAssertTrue((0.3...1).contains(battery.capacity))
         }
         print("Volumes:", ExternalVolume.mounted().map(\.name))
+    }
+
+    func testFanSpeedsDecodeFromBothSMCFormats() {
+        // 5349 rpm as Apple silicon's little-endian float, 1350 as an Intel Mac's fpe2.
+        XCTAssertEqual(FanSensors.decode(type: "flt ", bytes: [0, 40, 167, 69]), 5349)
+        XCTAssertEqual(FanSensors.decode(type: "fpe2", bytes: [0x15, 0x18]), 1350)
+        XCTAssertEqual(FanSensors.decode(type: "ui8 ", bytes: [2]), 2)
+        XCTAssertNil(FanSensors.decode(type: "flt ", bytes: [0, 0]))
+        XCTAssertEqual(FanSensors.text(FanSensors.code("F0Mx")), "F0Mx")
+        XCTAssertEqual(FanReading(index: 0, rpm: 2900, minimum: 1350, maximum: 5800).fraction, 0.5)
+        XCTAssertEqual(FanReading(index: 0, rpm: 0, minimum: 1350, maximum: 0).fraction, 0)
     }
 
     func testHealthScoreReflectsTheWorstProblems() {

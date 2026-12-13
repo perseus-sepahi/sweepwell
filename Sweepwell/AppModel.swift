@@ -39,6 +39,8 @@ final class AppModel {
     var cpuHistory: [Double] = []
     var gpuHistory: [Double] = []
     var temperatureHistory: [Double] = []
+    /// The busiest fan's speed as a share of its top speed, 0…1.
+    var fanHistory: [Double] = []
     var pressureHistory: [Double] = []
     private var lastSample: Date?
     var panelMessage: String?
@@ -123,12 +125,19 @@ final class AppModel {
     /// numbers from before the app went quiet.
     func sampleNow() async {
         let sampler = sampler
-        let (snapshot, volumes) = await Task.detached { (sampler.sample(), ExternalVolume.mounted()) }.value
+        var (snapshot, volumes) = await Task.detached { (sampler.sample(), ExternalVolume.mounted()) }.value
+        // UI check: SWEEPWELL_FAKE_FAN_RPM=2150,4800 shows the fans spinning at those speeds.
+        if let fake = ProcessInfo.processInfo.environment["SWEEPWELL_FAKE_FAN_RPM"]?.split(separator: ",").compactMap({ Double($0) }) {
+            snapshot.fans = snapshot.fans.map { fan in
+                FanReading(index: fan.index, rpm: fake.indices.contains(fan.index) ? fake[fan.index] : fan.rpm, minimum: fan.minimum, maximum: fan.maximum)
+            }
+        }
         if let lastSample, Date().timeIntervalSince(lastSample) > 10 {
             networkHistory = []
             cpuHistory = []
             gpuHistory = []
             temperatureHistory = []
+            fanHistory = []
             pressureHistory = []
         }
         lastSample = Date()
@@ -141,6 +150,7 @@ final class AppModel {
         // Scaled to the 30–105 °C a Mac lives in, so it shares the graphs' 0…1 scale.
         temperatureHistory = Array((temperatureHistory + [snapshot.cpuTemperature.map { min(1, max(0, ($0 - 30) / 75)) } ?? 0]).suffix(45))
         pressureHistory = Array((pressureHistory + [snapshot.memoryPressure]).suffix(45))
+        if let fan = snapshot.busiestFan { fanHistory = Array((fanHistory + [fan.fraction]).suffix(45)) }
         if panelVisible { await sampleAppUsage(includeNetwork: expandedVital == .network, includeGPU: expandedVital == .graphics) }
     }
 
