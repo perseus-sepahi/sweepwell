@@ -7,13 +7,17 @@ options:
 packages:
   SweepwellKit:
     path: SweepwellKit
+  # Updates from the GitHub releases (MIT licence).
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.10.1"
 settings:
   base:
     # Apple silicon only, by design.
     ARCHS: arm64
     ONLY_ACTIVE_ARCH: YES
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.3"
+    MARKETING_VERSION: "1.4"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   Sweepwell:
@@ -23,6 +27,7 @@ targets:
       - Sweepwell
     dependencies:
       - package: SweepwellKit
+      - package: Sparkle
     info:
       path: Sweepwell/Info.plist
       properties:
@@ -33,6 +38,14 @@ targets:
         LSMinimumSystemVersion: "26.0"
         NSHumanReadableCopyright: "© 2026 Perseus Sepahi"
         NSAppleEventsUsageDescription: "Sweepwell asks Finder to move apps that need an administrator password to the Trash."
+        # Sparkle: once a day, fetch the update feed attached to the latest GitHub release, and
+        # install a new version on quit if it carries Sweepwell's EdDSA signature. The app is
+        # not sandboxed, so Sparkle's installer needs no separate service.
+        SUFeedURL: https://github.com/perseus-sepahi/sweepwell/releases/latest/download/appcast.xml
+        SUPublicEDKey: XIVr1aYvRpy8Wf0moURUDSyP/mglqeihh7fcWkNdwog=
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        SUScheduledCheckInterval: 86400
     entitlements:
       path: Sweepwell/Sweepwell.entitlements
       properties:

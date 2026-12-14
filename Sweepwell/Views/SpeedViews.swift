@@ -190,6 +190,7 @@ private struct TaskCard: View {
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
+    let updates: Updates
     @AppStorage(Preferences.removalModeKey) private var removalMode = RemovalMode.trash.rawValue
     @AppStorage(Preferences.largeFileThresholdKey) private var threshold = 100
     @AppStorage(Preferences.appearanceKey) private var appearance = AppearanceMode.auto.rawValue
@@ -237,6 +238,7 @@ struct SettingsView: View {
                 Text("At login Sweepwell starts quietly in the menu bar. Closing the window keeps it there; choose Quit from the menu bar icon to stop it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            UpdateSettingsSection(updates: updates)
             Section("Privacy") {
                 LabeledContent("Full Disk Access") {
                     HStack {
@@ -244,12 +246,12 @@ struct SettingsView: View {
                         Button("Open Settings") { NSWorkspace.shared.open(FullDiskAccess.settingsURL) }
                     }
                 }
-                Text("Sweepwell works entirely on this Mac. It has no account, no analytics and makes no network connections.")
+                Text("Sweepwell works entirely on this Mac. It has no account and no analytics, and its only network connection is the update check above.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 600)
+        .frame(width: 520, height: 680)
         .onAppear { AppDelegate.loginItem.refresh() }
     }
 }

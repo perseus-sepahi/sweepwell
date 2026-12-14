@@ -6,6 +6,7 @@ import SweepwellKit
 struct SweepwellApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel.shared
+    @State private var updates = Updates.shared
 
     init() {
         // Sweepwell usually quits from the menu bar with its window closed, and macOS saves
@@ -38,6 +39,7 @@ struct SweepwellApp: App {
         .defaultLaunchBehavior(ProcessInfo.processInfo.environment["SWEEPWELL_TEST_NO_WINDOW"] == "1" ? .suppressed : .presented)
         .defaultSize(width: 1140, height: 740)
         .commands {
+            UpdateCommands(updates: updates)
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Scan") {
                 Button("Smart Scan") {
@@ -58,7 +60,7 @@ struct SweepwellApp: App {
         }
 
         Settings {
-            SettingsView().environment(model)
+            SettingsView(updates: updates).environment(model)
         }
     }
 }

@@ -9,3 +9,4 @@ xcuserdata/
 macOS/Direct/*.dmg
 node_modules/
 .wrangler/
+macOS/Direct/appcast.xml

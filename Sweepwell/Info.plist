@@ -28,5 +28,15 @@
 	<string>Sweepwell asks Finder to move apps that need an administrator password to the Trash.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Perseus Sepahi</string>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/perseus-sepahi/sweepwell/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>XIVr1aYvRpy8Wf0moURUDSyP/mglqeihh7fcWkNdwog=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>

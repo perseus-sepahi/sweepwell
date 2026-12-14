@@ -30,13 +30,16 @@ Clicking the broom in the menu bar opens a status panel:
   uptime and how many watts the whole Mac is drawing.
 - **Heads-up rows** for what actually matters: memory pressure or heavy swap, a nearly full disk (with how much of it is purgeable), overheating, broken startup items and
   battery wear. Each has one action: Quit, Details or Scan.
-- **Load at a glance**: CPU, GPU and chip temperature side by side, each green, yellow, orange
-  or red by how hard it is working. Each one drops down into its details: for the CPU, a
+- **Load at a glance**: CPU, GPU, chip temperature and fan speed side by side, each green, yellow,
+  orange or red by how hard it is working. The fan reading is the rpm now against the fastest the
+  fan can spin (for example 2,150 / 5,777); Macs without fans leave it out. Each one drops down into its details: for the CPU, a
   90-second graph, a bar per core, the chip and its kinds of cores, apps/system/idle time,
   load averages and the busiest apps; for the GPU, a graph, the graphics chip and core count,
   drawing and geometry load, graphics memory and the apps using the GPU (from the driver's
   per-app GPU time); for Temp, the hottest and average chip temperature, SSD and battery
-  temperatures, thermal state and the apps drawing the most power.
+  temperatures, thermal state and the apps drawing the most power; for Fan, every fan's speed
+  against its maximum, a 90-second graph, each fan's speed range and the apps drawing the most
+  power. Fan speeds come from the System Management Controller, read without privileges.
 - **Live vitals**: memory, disk, power and network, each with a graph or bar and its top
   consumer. Clicking a row opens it in place: the facts behind the number (load averages,
   swap, purgeable space, adapter wattage, VPN state, traffic since startup, and so on) and the
@@ -46,8 +49,8 @@ Clicking the broom in the menu bar opens a status panel:
   mounted drives and disk images; and Smart Scan.
 - **A running total** of what Sweepwell has swept.
 
-Nothing here needs a network connection, and nothing runs in the background while the panel
-and window are closed.
+Nothing here needs a network connection, and nothing is sampled while the panel and window are
+closed.
 
 ## Liquid Glass, Control Center style
 
@@ -55,7 +58,7 @@ Sweepwell uses the macOS 26 design, so it requires **macOS 26 or later**. Its lo
 Control Center: everything is a separate piece of Liquid Glass, with space around it.
 
 - **Menu bar panel**: no container, just modules on a four-column grid. The status module
-  (headline, Mac model, uptime, watts, up to three warnings), the CPU/GPU/Temp load strip
+  (headline, Mac model, uptime, watts, up to three warnings), the CPU/GPU/Temp/Fan load strip
   with its drop-downs, capsules for disk, memory, network and power with their bars and
   graphs, captioned circles for chores (Keep Awake, Eject All, Empty
   Trash, Smart Scan, Settings, Quit), the Glass dial, and a capsule that opens Sweepwell and
@@ -79,6 +82,17 @@ Settings → Startup, or in System Settings → General → Login Items) and sta
 menu bar. Closing the window leaves the broom menu bar icon running without a Dock icon; the power
 button in the menu bar panel (or ⌘Q) stops it. `Sweepwell --login-item-status` prints what macOS has on file.
 
+## Updates
+
+Sweepwell updates itself with [Sparkle](https://sparkle-project.org). About once a day it fetches
+`appcast.xml` from the latest [GitHub release](https://github.com/perseus-sepahi/sweepwell/releases),
+downloads a newer version in the background and installs it when Sweepwell quits. An update is
+installed only if its EdDSA signature matches the public key built into the app and its code
+signature matches the installed copy's Developer ID. The check sends nothing about the Mac or what
+Sweepwell found (no system profile). **Settings → Updates** turns automatic checks or automatic
+installs off, and **Sweepwell → Check for Updates…** checks now. Builds from source (Debug, or
+without the maintainer's key) never update themselves.
+
 ## Safety model
 
 - Removal goes to the **Trash by default** (Settings can switch to immediate deletion).
@@ -87,7 +101,7 @@ button in the menu bar panel (or ⌘Q) stops it. `Sweepwell --login-item-status`
   Keychains, iCloud Drive, Mail and similar are refused even if a scanner bug offered them,
   and a symlinked parent folder cannot redirect a removal.
 - Risky finds (iOS backups, Xcode archives, caches of running apps) are listed but never pre-ticked.
-- No network access, no account, no analytics. Administrator tasks use the standard macOS
+- No account, no analytics, and no network access beyond the update check. Administrator tasks use the standard macOS
   password dialog; Sweepwell never sees the password.
 
 ## Build and install
@@ -101,6 +115,11 @@ open -a Sweepwell
 
 The script replaces the installed copy each time (`INSTALL=0` skips that), and builds inside
 `build.noindex/`, which Spotlight ignores, so only the latest Sweepwell shows up there.
+
+`scripts/build-direct.sh` makes the public download (maintainer only): a Developer ID archive,
+notarized and stapled, as `macOS/Direct/Sweepwell.dmg`, plus `macOS/Direct/appcast.xml`, the
+update feed signed with Sweepwell's Sparkle key (`scripts/make-appcast.sh`). Both are attached to
+the GitHub release.
 
 Then grant **Full Disk Access** (System Settings → Privacy & Security) so scans can see the
 Trash, Mail downloads and other apps' containers. Without it, scans are incomplete and the
