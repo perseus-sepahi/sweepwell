@@ -172,7 +172,8 @@ struct MenuPanelView: View {
         switch vital {
         // A level, not a history: the line needs a minute of samples before it says anything,
         // and the panel is usually open for seconds.
-        case .memory: AnyView(LevelBar(value: s.memoryPressure, color: LoadLevel.memory(s.memoryPressure).color).frame(maxHeight: .infinity))
+        // Filled by RAM in use, colored by pressure: full RAM is normal, high pressure is not.
+        case .memory: AnyView(LevelBar(value: s.memoryFraction, color: LoadLevel.memory(s.memoryPressure).color).frame(maxHeight: .infinity))
         case .network: AnyView(Sparkline(values: app.networkHistory.map(\.down), color: Module.overview.accent, ceiling: nil))
         case .disk: AnyView(DiskBar(snapshot: s).frame(height: pt(5)).frame(maxHeight: .infinity))
         case .battery: AnyView(MeterBar(value: s.batteryLevel ?? 0, colors: vital.module.colors).frame(maxHeight: .infinity))
@@ -238,7 +239,7 @@ struct MenuPanelView: View {
         case .memory:
             let detail = top.map { "\($0.name) \(Format.memory($0.memory))" }
                 ?? "\(Format.memory(s.memoryUsed)) of \(Format.memory(s.memoryTotal))"
-            return ("Memory \(Int((s.memoryPressure * 100).rounded()))%", detail)
+            return ("Memory \(Int((s.memoryFraction * 100).rounded()))%", detail)
         case .network:
             let link = s.link.map { $0.vpnActive ? "VPN" : $0.kind.rawValue } ?? "Offline"
             return ("↓ \(Vital.rate(s.networkIn))", "↑ \(Vital.rate(s.networkOut)) · \(link)")
@@ -811,6 +812,7 @@ private struct VitalDetail: View {
         case .memory:
             // Read by the sampler off the main thread, not here: this runs on every redraw.
             var rows = [("In use", "\(Format.memory(s.memoryUsed)) of \(Format.memory(s.memoryTotal))"),
+                        ("Pressure", "\(Int((s.memoryPressure * 100).rounded()))%"),
                         ("Compressed", Format.memory(s.memoryCompressed)),
                         ("Free", Format.memory(s.memoryFree)),
                         ("Cached files", Format.memory(s.memoryCachedFiles))]

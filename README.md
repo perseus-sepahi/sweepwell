@@ -41,8 +41,9 @@ Clicking the broom in the menu bar opens a status panel:
   against its maximum, a 90-second graph, each fan's speed range and the apps drawing the most
   power. Fan speeds come from the System Management Controller, read without privileges.
 - **Live vitals**: memory, disk, power and network, each with a graph or bar and its top
-  consumer. Clicking a row opens it in place: the facts behind the number (load averages,
-  swap, purgeable space, adapter wattage, VPN state, traffic since startup, and so on) and the
+  consumer. Memory shows how much RAM is in use; its bar is coloured by memory pressure, since
+  full RAM is normal on a Mac and high pressure is not. Clicking a row opens it in place: the
+  facts behind the number (load averages, memory pressure, swap, purgeable space, adapter wattage, VPN state, traffic since startup, and so on) and the
   apps using it, with Quit on hover.
 - **Chores**: Keep Awake for 30 minutes, 1 hour, 3 hours or until turned off (a real power
   assertion that macOS ends on time); Empty Trash, with an inline confirmation; Eject All
